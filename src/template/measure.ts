@@ -12,6 +12,8 @@ const TEXT_ROLES = new Set<Role>(['title', 'subtitle', 'text', 'list', 'number',
 export const pct = (value: number) => Math.round(value * 100);
 export const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
 export const shapeText = (shape: ShapeInfo) => normalize((shape.paragraphs ?? []).join(' '));
+/** A short figure: digits with their signs and units, and no words. */
+export const FIGURE = /^[\s\d.,:%+\-−–/$€₪£xXKMBkmb°]+$/;
 
 /** A name the manifest can use as a slot name: letters and digits, starting with a lowercase letter. */
 export function slotName(raw: string, fallback: string): string {
@@ -91,6 +93,16 @@ export function rolesFor(shape: ShapeInfo): Role[] {
 }
 
 /**
+ * Whether a shape's text is body text (12 pt and under) at a size no run of it states: the size
+ * comes from its slide layout. A deck's text size is a factor on the sizes runs state, so it does
+ * not reach such a text, and a slot made from it says so (`scales: false`).
+ */
+export function inheritsSmallSize(shape: ShapeInfo): boolean {
+  const size = shape.fontSizes?.[0];
+  return shape.inherits?.fontSize === true && size !== undefined && size <= 12;
+}
+
+/**
  * The slot a shape becomes in a given role, with limits measured from the shape. `undefined`
  * when the shape cannot take the role (a picture cannot be a title).
  */
@@ -103,6 +115,9 @@ export function slotFromShape(shape: ShapeInfo, info: TemplateInfo, role: Role, 
   }
   if (shape.kind === 'text') {
     slot = { name, kind: 'text', shapeId: shape.id, ...textLimits(shape, info, role) };
+    // Small text that takes its size from its slide layout states none for a deck's text size to
+    // enlarge: the renderer leaves it as it is, so its budget is not cut for larger text either.
+    if (role !== 'decoration' && inheritsSmallSize(shape)) slot.scales = false;
   } else if (shape.kind === 'table') {
     return { name, kind: 'table', shapeId: shape.id, ...tableLimits(shape, info, slide ? { slide } : {}) };
   } else if (role === 'chart') {
@@ -158,11 +173,17 @@ export function inFrameBand(box: { x: number; y: number; w: number; h: number })
 }
 
 export interface FrameFacts {
-  /** On how many slides something must sit in the same place to count as part of the frame. */
+  /** On how many slides something must sit in the same place to count as part of the frame. `Infinity` for a deck of one or two slides, which has none. */
   often: number;
+  /**
+   * The deck has three to five slides: too few to take whatever repeats for its frame, so only
+   * what repeats in the margins is (see {@link frameFacts}). From 0.11.0; before, such a deck had
+   * no frame but its page numbers and footers.
+   */
+  short: boolean;
   /** A logo, rule, page number or other element that repeats across slides. */
   isFrame(shape: ShapeInfo): boolean;
-  /** Texts that appear on many slides, wherever they sit: a deck's own text, or a sample the template repeats. */
+  /** Texts that appear on many slides, wherever they sit: a deck's own text, or a sample the template repeats. In a short deck, only those that repeat in the margins. */
   repeatedTexts: string[];
   /**
    * The repeated texts that sit in the frame (see {@link inFrameBand}) on most of the slides that
@@ -172,36 +193,113 @@ export interface FrameFacts {
   fieldTexts: string[];
   /** Every distinct sample text, in slide order. */
   texts: string[];
+  /**
+   * Whether a text shape of a slide shows one of the deck's own texts: the question to ask of a
+   * shape, where {@link fieldTexts} only lists the words. In a deck of six slides or more every
+   * shape that shows such words does, as before. In a short deck only its small print does (see
+   * {@link frameFacts}): the same words in a title, as on a cover that names the company its foot
+   * line names, are that slide's own. `slide` is the slide's number.
+   */
+  isField(slide: number, shape: ShapeInfo): boolean;
+  /** The same question for {@link repeatedTexts}: whether a text shape of a slide shows a text that repeats. */
+  repeats(slide: number, shape: ShapeInfo): boolean;
+}
+
+const isTitlePlaceholder = (shape: ShapeInfo) => shape.placeholder === 'title' || shape.placeholder === 'ctrTitle';
+
+/**
+ * The title among the texts of a slide, as `styleManifest` reads one: a title placeholder, or
+ * else the largest text in the upper half of the slide that is no figure; of several alike, the
+ * one that stands highest.
+ */
+function titleAmong(shown: ShapeInfo[], sizeOf: (shape: ShapeInfo) => number): ShapeInfo | undefined {
+  const upper = shown.filter((shape) => {
+    const text = shapeText(shape);
+    return shape.groupId === undefined && shape.box.y + shape.box.h / 2 < 0.5 && text !== '' && text.length <= 120 && !FIGURE.test(text);
+  });
+  return shown.find(isTitlePlaceholder) ?? upper.sort((a, b) => sizeOf(b) - sizeOf(a) || a.box.y - b.box.y)[0];
 }
 
 /**
- * Whatever sits in the same place on many slides is part of the frame, not content. A short deck
- * gives too little evidence of what repeats, so nothing is treated as frame there.
+ * Whatever sits in the same place on many slides is part of the frame, not content: in a deck of
+ * six slides or more, on three of them and on three in ten.
+ *
+ * A deck of three to five slides gives less evidence, and is held to more (from 0.11.0): a shape
+ * or a picture is part of the frame where it sits in the same place **in the margins** (the band
+ * of the header or the footer, or a side margin) on every slide but two, and on two at least: the
+ * logo in the corner of every content slide, whatever the cover shows.
+ *
+ * A text is one of such a deck's own where it is the small print of that many slides: it stands in
+ * the margins, wherever in them, set smaller than its slide's title (than its slide's largest
+ * text, on a slide with no title), and is no title itself. A footer or a label over a title, never
+ * a title, though every title show the same sample and though a slide set a figure larger than its
+ * title. This is asked of each shape ({@link FrameFacts.isField}), not of the words: a cover whose
+ * title reads what the foot line of the other slides reads keeps its title. A copy of the small
+ * print that stands where the others stand is one of them, also on a slide that shows nothing
+ * else. What repeats in the middle of such a deck is content, as before. A deck of one or two
+ * slides has no frame but its page numbers and footers.
  */
 export function frameFacts(info: TemplateInfo): FrameFacts {
   const total = info.slides.length;
-  const often = total >= 6 ? Math.max(3, Math.ceil(total * 0.3)) : Infinity;
+  const short = total >= 3 && total < 6;
+  const often = total >= 6 ? Math.max(3, Math.ceil(total * 0.3)) : short ? Math.max(2, total - 2) : Infinity;
   const placeOf = (shape: ShapeInfo) => `${shape.kind}|${pct(shape.box.x)}|${pct(shape.box.y)}|${pct(shape.box.w)}|${pct(shape.box.h)}|${shape.image?.part ?? ''}`;
+  const sizeOf = (shape: ShapeInfo) => shape.fontSizes?.[0] ?? info.defaultFontSize;
+  /** In a short deck: a shape that has a place, in the margins. A placeholder that is empty has none, and is nothing a slide shows. */
+  const inMargin = (shape: ShapeInfo) => (shape.box.w > 0 || shape.box.h > 0) && inFrameBand(shape.box);
+  const at = (slide: number, shape: ShapeInfo) => `${slide}|${shape.id}`;
+  const spotOf = (shape: ShapeInfo) => `${pct(shape.box.x)}|${pct(shape.box.y)}|${pct(shape.box.w)}|${pct(shape.box.h)}`;
   const places = new Map<string, number>();
   const texts = new Map<string, number>();
   const framed = new Map<string, number>();
+  /** In a short deck: the shapes that are small print on their slide, and where each text is small print. */
+  const print = new Set<string>();
+  const spots = new Map<string, Set<string>>();
   for (const slide of info.slides) {
-    for (const key of new Set(slide.shapes.filter((shape) => shape.kind !== 'text').map(placeOf))) places.set(key, (places.get(key) ?? 0) + 1);
+    for (const key of new Set(slide.shapes.filter((shape) => shape.kind !== 'text' && (!short || inMargin(shape))).map(placeOf))) places.set(key, (places.get(key) ?? 0) + 1);
     const shown = slide.shapes.filter((shape) => shape.kind === 'text' && !isFramePlaceholder(shape));
     for (const text of new Set(shown.map(shapeText))) {
       if (text) texts.set(text, (texts.get(text) ?? 0) + 1);
     }
-    for (const text of new Set(shown.filter((shape) => inFrameBand(shape.box)).map(shapeText))) {
+    // In a short deck, small print: in the margins, smaller than the slide's title, or than its largest text where it has no title.
+    const title = short ? titleAmong(shown, sizeOf) : undefined;
+    const above = title ? sizeOf(title) : shown.reduce((most, shape) => Math.max(most, sizeOf(shape)), 0);
+    const small = (shape: ShapeInfo) => inMargin(shape) && shape !== title && !isTitlePlaceholder(shape) && sizeOf(shape) < above;
+    for (const shape of short ? shown.filter(small) : []) {
+      const text = shapeText(shape);
+      if (!text) continue;
+      print.add(at(slide.number, shape));
+      if (!spots.has(text)) spots.set(text, new Set());
+      (spots.get(text) as Set<string>).add(spotOf(shape));
+    }
+    for (const text of new Set(shown.filter((shape) => (short ? small(shape) : inFrameBand(shape.box))).map(shapeText))) {
       if (text) framed.set(text, (framed.get(text) ?? 0) + 1);
     }
   }
-  const repeatedTexts = [...texts].filter(([, count]) => count >= often).map(([text]) => text);
+  const repeatedTexts = [...(short ? framed : texts)].filter(([, count]) => count >= often).map(([text]) => text);
+  // What a short deck counts is small print already: each such text is one value for the deck.
+  const fieldTexts = short ? repeatedTexts : repeatedTexts.filter((text) => (framed.get(text) ?? 0) * 2 > (texts.get(text) ?? 0));
+  // In a short deck, the shapes that show a repeated text as small print, or that stand where a copy of it does.
+  const own = new Set<string>();
+  if (short) {
+    for (const slide of info.slides) {
+      for (const shape of slide.shapes) {
+        if (shape.kind !== 'text' || isFramePlaceholder(shape) || isTitlePlaceholder(shape) || !inMargin(shape)) continue;
+        const text = shapeText(shape);
+        if (repeatedTexts.includes(text) && (print.has(at(slide.number, shape)) || spots.get(text)?.has(spotOf(shape)))) own.add(at(slide.number, shape));
+      }
+    }
+  }
+  const shows = (list: string[], slide: number, shape: ShapeInfo) => shape.kind === 'text' && (short ? own.has(at(slide, shape)) : list.includes(shapeText(shape)));
   return {
     often,
+    short,
     isFrame: (shape) => isFramePlaceholder(shape) || (shape.kind !== 'text' && (places.get(placeOf(shape)) ?? 0) >= often),
     repeatedTexts,
-    fieldTexts: repeatedTexts.filter((text) => (framed.get(text) ?? 0) * 2 > (texts.get(text) ?? 0)),
+    fieldTexts,
     texts: [...texts.keys()],
+    isField: (slide, shape) => shows(fieldTexts, slide, shape),
+    repeats: (slide, shape) => shows(repeatedTexts, slide, shape),
   };
 }
 

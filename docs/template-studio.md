@@ -487,6 +487,71 @@ row whose items stand on one line has no lines to spread, and is refused.
 
 The items stop being a row whose number can change.
 
+#### `recountBudgets`
+
+```ts
+{ op: 'recountBudgets', pattern?: string, slot?: string }
+```
+
+Counts budgets again from the shapes (from 0.11.0). It is for a manifest stored before 0.11.0 on a template
+whose text is in placeholders that take their place or the size of their text from their slide layout: the
+title and the body of an ordinary deck. Before 0.11.0 such a shape was read by what its own slide states:
+
+- A placeholder that takes the size of its text from its layout was read at 14 pt. A slot made from it has 14
+  for its `size`. Where the placeholder takes its place from the layout too, its budget is the length of its
+  sample; where a person moved it, so that it states its own place, its budget is what that box holds at
+  14 pt, several times what it holds at the size the text has.
+- A placeholder that states the size of its text and takes its place from its layout was read with no room: a
+  slot made from it has the length of its sample for a budget.
+
+A slot is counted again where it still shows one of these: a `size` that is not the size its text has, or the
+length of its sample for a budget on a shape that takes its place from its layout. A slot that shows neither
+was made from the shape as it is read today, or was set since, and is left as it is. No manifest is counted
+again unasked: this operation is the one way.
+
+- Each such slot gets the `maxChars` and the `size` a slot made from the shape today gets (as `addSlot`
+  counts), in the area (`box`) and at the font size (`fontSize`) the slot states where it states them. Its
+  `maxParagraphs` and everything else stay. A `fontSize` the renderer cannot write (on a text whose runs state
+  no properties: see `setSlot`) is not counted at: the text is shown at its own size.
+- Most budgets grow. One that was counted in a box at 14 pt comes down, and `validateDeck` then tells a stored
+  deck written to the old budget that its text is longer than the slot holds. That text ran over its box
+  before as well.
+- A slot of a row is counted in every item of the row, and all get the least any of them holds, as any change
+  to a slot of a row is made to every item. Naming one item's slot counts them all.
+- A template loaded with its fonts (`loadTemplate(pptx, manifest, { fonts })`) is measured: a slot takes the
+  budget `measuredBudgets` gives it in place of the estimate, and the message starts `Counted again from the
+  shapes, and measured with the template's fonts.` A budget that a studio had set from a measurement is then
+  what it was. Without fonts the budgets are estimates from the size of each box: a studio that measures
+  measures again afterwards.
+- Small text (12 pt and under) whose size the slide layout sets gets `scales: false`, as a slot made from it
+  today has: the renderer does not enlarge it with a deck's text, so its budget is not cut for one. The message
+  says so. A slot that states `scales` itself keeps what it states.
+- Without `pattern`, every pattern; with it, one; with `slot` too, one slot of it.
+- The message says what was counted: `"content": "title" 12 to 46 characters, read at 44 pt where it was 14`.
+  Where a slot sets its own font size it names the size the budget was counted at: `"title" 12 to 110
+  characters at the 28 pt the slot sets (its shape is read at 44 pt where it was 14)`. For a row:
+  `"col1Text" 720 to 176 characters, read at 28 pt where it was 14 (in each of the 2 cols)`.
+- Left as they are: a slot made or set since 0.11.0, a slot whose shape states its own place and size, a deck
+  field, a slot that keeps or drops its shape, and the budget of a big number, whose `size` is still set.
+- **A big number is guessed**, because a manifest keeps no role. A slot is taken for one where its sample is
+  sixteen characters or fewer and is a figure with its signs and units (`87%`, `2.4M`, `XX%`), starts with a
+  figure (`$12.5 million`, `6 min`), or has a digit in it under a budget of ten characters or fewer
+  (`Phase 2`). It holds what its sample shows, and the message says so: `"stat" 3 characters as before, read
+  at 60 pt where it was 14 (kept as the budget of a figure: set maxChars if it is running text)`. Never a
+  title (a title placeholder, or a slot named `title`, `subtitle`, `heading` or `subheading`) and never a list:
+  `Q3 2025` in a title is a title. Where the guess is wrong, `setSlot` with `maxChars` sets the budget.
+- With nothing to count it is rejected, and the reason says why, by how many text slots each holds for:
+  `no text slot of the template has a budget to count again: 12 have shapes that state their own place and
+  size; 3 are counted already; 2 are deck fields; 1 keeps or drops its shape`. With `pattern` it starts
+  `no text slot of "id"`, and with `slot` it gives that slot's own reason: `"title" has no budget to count
+  again: it is a deck field, whose text is one value for the whole deck`. All three contain `to count again:`.
+  None is an error: there was nothing to do.
+
+A budget a person set by hand on a slot that was never counted (it still has its 14) is counted over, so offer
+this as an action of its own and show the message. The slides the software lays out read the `size` of a
+template's title: they were set too small on such a template, and are set from the title's real size once it
+is counted again.
+
 ### What the code adds to each change
 
 - **Budgets follow.** After a new `fontSize` or `box` on a text slot, or a new text size, column count or row
@@ -609,10 +674,12 @@ const view = studioView(template);
 //   id        the id a change names the shape by
 //   kind      'text' | 'picture' | 'shape' | 'line' | 'group' | 'table' | 'other'
 //   box       { x, y, w, h } as fractions of the slide: lay it over a picture of the slide
+//             (a placeholder that takes its place from its slide layout is where the layout puts it, from 0.11.0)
 //   groupId   the group the shape sits in, when it does
 //   text      sample text, when it has some
 //   fontSize  largest font size of the sample text, in points
 //   frame     true when the shape repeats across slides (logo, page number): rarely content
+//             (in a template of three to five slides: when it repeats in the margins, from 0.11.0)
 //   roles     the roles addSlot accepts for this shape
 //   slots     [{ pattern, name, kind, empty, summary }] slots that point at the shape
 ```
@@ -899,7 +966,10 @@ const info = inspectTemplate(PptxPackage.load(pptxBytes));
 // info.slides[i] = { number, part, layout, shapes: ShapeInfo[] }
 ```
 
-The raw list of shapes, without a manifest. `studioView` is this joined with a manifest.
+The raw list of shapes, without a manifest. `studioView` is this joined with a manifest. A placeholder with
+text has the `box` and the `fontSizes` it is shown with, also where its own slide leaves them to its slide
+layout, and `inherits` says which came from there (from 0.11.0). `inspectTemplate(pkg, { inherited: false })`
+reads every shape by what its own slide states alone.
 
 ## Storing a manifest
 

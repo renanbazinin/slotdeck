@@ -142,9 +142,12 @@ Everything else is as with a prepared template: the deck fields a person gave, i
   take their place.
 - A cover's title has the room of the cover's own box. A long title is told so by `validateDeck`, as on any
   template.
-- A file of fewer than six slides has too few to tell what repeats on every slide: only footers and page numbers
-  are taken as its frame, and a logo drawn on each slide by hand may be missing from the free slides. A logo on
-  the slide layout or the master is always there.
+- A file of one or two slides has too few to tell what repeats: only footers and page numbers are taken as its
+  frame. A file of three to five slides keeps what repeats in its margins on every slide but two, and on two at
+  least (from 0.11.0): a logo drawn by hand in the corner of each content slide is on the free slides, whose
+  room is where the file's own content stands, and a line at their foot is a field of the deck. Before 0.11.0
+  the free slides of such a file were set in the strip its logo stands in. What such a file repeats in the
+  middle of its slides is content. A logo on the slide layout or the master is always there.
 - Pictures that the file shows as text (a title saved as an image) cannot be read.
 
 ## Checking a result

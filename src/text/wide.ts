@@ -38,7 +38,8 @@ export function lineRoomOf(pkg: PptxPackage): LineRoom {
   if (known) return known;
   let info: ReturnType<typeof inspectTemplate> | undefined;
   const room: LineRoom = (pattern, slot) => {
-    info ??= inspectTemplate(pkg);
+    // As the slides state it (as before 0.11.0): a deck that was checked is checked the same way again.
+    info ??= inspectTemplate(pkg, { inherited: false });
     const shape = info.slides[pattern.sourceSlide - 1]?.shapes.find((entry) => entry.id === slot.shapeId);
     const box = slot.box ?? shape?.box;
     const size = slot.fontSize ?? slot.size ?? shape?.fontSizes?.[0];

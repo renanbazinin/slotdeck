@@ -172,7 +172,8 @@ export async function draftManifest(pptx: Uint8Array | PptxPackage, options: Dra
       if (shape.kind === 'line' || shape.kind === 'group' || shape.kind === 'other') continue;
       if (frame.isFrame(shape)) continue; // logo, rule, page number or other frame element
       if (shape.kind === 'text') {
-        const field = fieldOf.get(shapeText(shape));
+        // Asked of the shape: in a short deck the same words in a title are that slide's title, and no field.
+        const field = frame.isField(number, shape) ? fieldOf.get(shapeText(shape)) : undefined;
         if (field) {
           const limits = textLimits(shape, info, 'text');
           fixedSlots.push({ name: field, kind: 'text', shapeId: shape.id, size: limits.size, maxChars: limits.maxChars, deckField: field });

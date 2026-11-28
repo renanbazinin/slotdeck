@@ -162,7 +162,8 @@ export function slotFrame(pkg: PptxPackage, pattern: PatternDef, slot: TextSlotD
 function sharedFor(pkg: PptxPackage): Shared {
   let entry = shared.get(pkg);
   if (!entry) {
-    entry = { styles: new TextStyles(pkg), info: inspectTemplate(pkg), shapes: new Map() };
+    // As the slides state it: what a placeholder takes from its layout is the text styles' to read (`styles.frame`).
+    entry = { styles: new TextStyles(pkg), info: inspectTemplate(pkg, { inherited: false }), shapes: new Map() };
     shared.set(pkg, entry);
   }
   return entry;

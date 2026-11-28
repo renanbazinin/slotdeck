@@ -194,6 +194,11 @@ A `TableValue`:
 - Cells are strings. Numbers must be written as strings (`"24"`).
 - The template table's first row supplies the header style and its following rows supply the body styles in
   turn (so banding is kept). Columns share the table's width equally.
+- A template table with merged cells is read by what it shows (from 0.10.2; as below from 0.11.0), and the
+  table that is built has none merged. Each cell that a merged area covered is built as the cell that covers
+  it. A row that is one merged cell among the body rows, such as the heading of a group, is passed over. One
+  merged cell at the top is the header itself unless the row under it is a row of headings: then it is a title
+  over the table, and the row under it supplies the header style. A header two rows deep supplies its last row.
 - Limits (`maxColumns`, `maxRows`, `maxCellChars`) are soft.
 - From 0.7.0 the table's frame carries alternative text that says its headings and how many rows it has, such as
   "Table: Station, Docks; 2 rows", in Hebrew for a deck in Hebrew that reads right to left.

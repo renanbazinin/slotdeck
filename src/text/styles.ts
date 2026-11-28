@@ -203,6 +203,31 @@ export class TextStyles {
    * that is no placeholder, and when neither of the two states a place.
    */
   inheritedBox(slideNumber: number, shapeId: string): { x: number; y: number; cx: number; cy: number } | undefined {
+    const transform = this.inheritedTransform(slideNumber, shapeId);
+    const off = transform && childElement(transform, NS.a, 'off');
+    const ext = transform && childElement(transform, NS.a, 'ext');
+    return off && ext ? { x: Number(off.getAttribute('x') ?? 0), y: Number(off.getAttribute('y') ?? 0), cx: Number(ext.getAttribute('cx') ?? 0), cy: Number(ext.getAttribute('cy') ?? 0) } : undefined;
+  }
+
+  /**
+   * How the place a placeholder inherits is turned: the rotation and the flips of the transform it
+   * takes its place from (`rot`, `flipH`, `flipV`, as the file writes them), such as a caption that
+   * its layout sets on its side. PowerPoint takes a transform whole: a slide that states a place of
+   * its own for such a shape states these with it, or the shape lies flat. `undefined` where
+   * {@link inheritedBox} is, and for a place that is not turned.
+   */
+  inheritedTurn(slideNumber: number, shapeId: string): Record<string, string> | undefined {
+    const transform = this.inheritedTransform(slideNumber, shapeId);
+    const turn: Record<string, string> = {};
+    for (const name of ['rot', 'flipH', 'flipV']) {
+      const value = transform?.getAttribute(name);
+      if (value) turn[name] = value;
+    }
+    return Object.keys(turn).length > 0 ? turn : undefined;
+  }
+
+  /** The transform a placeholder takes its place from: that of the same placeholder on the slide's layout, or else on its master, where it states where and how large. */
+  private inheritedTransform(slideNumber: number, shapeId: string): Element | undefined {
     const slide = this.slide(slideNumber);
     const shape = slide?.shapes.get(shapeId);
     const placeholder = shape ? descendants(shape, NS.p, 'ph')[0] : undefined;
@@ -211,9 +236,7 @@ export class TextStyles {
     const masterShape = slide.master ? findPlaceholder(slide.master.root, layoutShape ? (descendants(layoutShape, NS.p, 'ph')[0] ?? placeholder) : placeholder, true) : undefined;
     for (const source of [layoutShape, masterShape]) {
       const transform = source && path(source, [NS.p, 'spPr'], [NS.a, 'xfrm']);
-      const off = transform && childElement(transform, NS.a, 'off');
-      const ext = transform && childElement(transform, NS.a, 'ext');
-      if (off && ext) return { x: Number(off.getAttribute('x') ?? 0), y: Number(off.getAttribute('y') ?? 0), cx: Number(ext.getAttribute('cx') ?? 0), cy: Number(ext.getAttribute('cy') ?? 0) };
+      if (transform && childElement(transform, NS.a, 'off') && childElement(transform, NS.a, 'ext')) return transform;
     }
     return undefined;
   }

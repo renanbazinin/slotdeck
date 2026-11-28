@@ -1216,7 +1216,9 @@ decorations (`designKit` lists them), sends a design with problems back once, an
 `DesignError` with every reason when a design cannot be built. The result carries a new pptx: store it in
 place of the template's. See "composePattern" in [template-studio.md](template-studio.md). `base` (in the
 options, the design and `designKit`) names the layout to stand on; without it, or when that layout has no title
-or is a row of items, the code picks the one whose title sits where most titles do.
+or is a row of items, the code picks the one whose title sits where most titles do. `inspected` is what
+`inspectTemplate` gave for the template's file, passed to save reading it again: the kit is the same with it
+and without it, whether it was read with `{ inherited: false }` or not.
 
 ### `describeManifest`, `describeSlot`
 
@@ -1234,8 +1236,15 @@ function studioView(template: Template): StudioView;
 ### `inspectTemplate`
 
 ```ts
-function inspectTemplate(pkg: PptxPackage): TemplateInfo;
+function inspectTemplate(pkg: PptxPackage, options?: InspectOptions): TemplateInfo;
+
+interface InspectOptions {
+  inherited?: boolean; // false: every shape by what its own slide states alone, as before 0.11.0
+}
 ```
+
+A placeholder with text is read where its slide layout puts it and at the size it is set, where its own slide
+states neither (from 0.11.0): see `ShapeInfo.inherits`.
 
 ### `ROLES`
 
@@ -1282,7 +1291,8 @@ type ManifestChange =
   | { op: 'removeSlot'; pattern: string; slot: string }
   | ({ op: 'setSlot'; pattern: string; slot: string } & SlotPatch)
   | { op: 'setRepeat'; pattern: string; min?: number; max?: number; item?: string; span?: { left: number; right: number } | null; widen?: number | null; emphasis?: number | null; spread?: number | null }
-  | { op: 'removeRepeat'; pattern: string };
+  | { op: 'removeRepeat'; pattern: string }
+  | { op: 'recountBudgets'; pattern?: string; slot?: string };
 
 interface SlotPatch {
   name?: string;
@@ -1349,6 +1359,7 @@ interface ShapeInfo {
   fontSizes?: number[];
   image?: { part: string; width?: number; height?: number; cropped: boolean; geometry: string };
   table?: { columns: number; rows: number };
+  inherits?: { box?: true; fontSize?: true }; // what a placeholder takes from its layout: its place, its text size (from 0.11.0)
 }
 interface SlideInfo { number: number; part: string; layout: string; shapes: ShapeInfo[] }
 interface TemplateInfo { slideWidth: number; slideHeight: number; defaultFontSize: number; slides: SlideInfo[] }

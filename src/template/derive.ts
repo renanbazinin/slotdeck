@@ -4,7 +4,7 @@
 import type { PptxPackage } from '../pptx/package.ts';
 import { NS, childElement, descendants, parseXml, rootElement } from '../pptx/xml.ts';
 import type { Template } from '../render/render.ts';
-import { inspectTemplate } from './inspect.ts';
+import { asStated, inspectTemplate } from './inspect.ts';
 import type { Box, ShapeInfo, SlideInfo, TemplateInfo } from './inspect.ts';
 import { scalesWithText } from './manifest.ts';
 import type { PatternDef, SlideBox, SlotDef, TemplateManifest, TextSlotDef } from './manifest.ts';
@@ -112,7 +112,7 @@ function unitsOf(pattern: PatternDef, slide: SlideInfo, info: TemplateInfo): Uni
         inner,
         locked:
           frame.isFrame(shape) ||
-          (shape.kind === 'text' && frame.repeatedTexts.includes(shapeText(shape))) ||
+          frame.repeats(slide.number, shape) ||
           [own, ...inner].some((slot) => slot?.kind === 'text' && slot.deckField !== undefined),
         gone: own?.empty === 'drop',
         inRow: row.has(shape.id),
@@ -426,7 +426,10 @@ function without(pattern: PatternDef, units: Unit[], name: string | undefined, c
  * Works out a variant of a pattern from the shapes of its slide. The source is not touched. A
  * variant that the slide does not allow comes back as `refused`, with the reason.
  */
-export function deriveVariant(source: PatternDef, request: VariantRequest, context: VariantContext): DerivedVariant | { refused: string } {
+export function deriveVariant(source: PatternDef, request: VariantRequest, given: VariantContext): DerivedVariant | { refused: string } {
+  // A variant is worked out on the template as its slides state it, as before 0.11.0: it moves no
+  // shape that takes its place from its slide layout, and reads such a shape as before.
+  const context: VariantContext = { ...given, info: asStated(given.info) };
   const slide = context.info.slides[source.sourceSlide - 1];
   if (!slide) return { refused: `"${source.id}" points at slide ${source.sourceSlide}, which the template does not have` };
   const pattern = structuredClone(source);
@@ -455,7 +458,8 @@ export function deriveVariant(source: PatternDef, request: VariantRequest, conte
 export function patternVariants(template: Template, pattern: string): VariantOption[] {
   const source = template.manifest.patterns.find((candidate) => candidate.id === pattern);
   if (!source) throw new Error(`there is no pattern "${pattern}"`);
-  const context: VariantContext = { pkg: template.pkg, info: inspectTemplate(template.pkg), manifest: template.manifest };
+  // Read as the slides state it, as before 0.11.0: a variant moves no shape that takes its place from its layout (`placeless`).
+  const context: VariantContext = { pkg: template.pkg, info: inspectTemplate(template.pkg, { inherited: false }), manifest: template.manifest };
   const requests: VariantRequest[] = [
     { variant: 'mirror' },
     { variant: 'text-only' },

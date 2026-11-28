@@ -75,7 +75,7 @@ test('the prompts are listed, ship in the package, and name only what exists', (
   assert.ok(files.includes('docs/prompts/*.md'), 'package.json ships docs/prompts');
 
   const list = readFileSync(join(promptsDir, 'README.md'), 'utf8');
-  const operations = ['setManifest', 'addPattern', 'copyPattern', 'derivePattern', 'removePattern', 'setPattern', 'addSlot', 'removeSlot', 'setSlot', 'setRepeat', 'removeRepeat'];
+  const operations = ['setManifest', 'addPattern', 'copyPattern', 'derivePattern', 'removePattern', 'setPattern', 'addSlot', 'removeSlot', 'setSlot', 'setRepeat', 'removeRepeat', 'recountBudgets'];
   for (const name of prompts) {
     const text = readFileSync(join(promptsDir, name), 'utf8');
     if (name !== 'README.md') assert.ok(list.includes(`](${name})`), `${name} is not listed in prompts/README.md`);
@@ -123,7 +123,7 @@ test('the studio recipes work on the demo template as written', () => {
 
 test('operations, roles and tools are documented under their real names', () => {
   const studio = read('template-studio.md');
-  for (const op of ['setManifest', 'addPattern', 'copyPattern', 'derivePattern', 'removePattern', 'setPattern', 'addSlot', 'removeSlot', 'setSlot', 'setRepeat', 'removeRepeat']) {
+  for (const op of ['setManifest', 'addPattern', 'copyPattern', 'derivePattern', 'removePattern', 'setPattern', 'addSlot', 'removeSlot', 'setSlot', 'setRepeat', 'removeRepeat', 'recountBudgets']) {
     assert.match(studio, new RegExp(`#### \`${op}\``), `${op} has no section in template-studio.md`);
   }
   for (const role of ROLES) assert.match(studio, new RegExp(`\`${role}\``), `role ${role} is not in template-studio.md`);
