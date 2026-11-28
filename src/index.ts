@@ -81,7 +81,7 @@ export type { StudioShape, StudioSlide, StudioView } from './template/view.ts';
 export { ROLES } from './template/measure.ts';
 export type { Role } from './template/measure.ts';
 export { inspectTemplate } from './template/inspect.ts';
-export type { Box, ShapeInfo, ShapeKind, SlideInfo, TemplateInfo } from './template/inspect.ts';
+export type { Box, InspectOptions, ShapeInfo, ShapeKind, SlideInfo, TemplateInfo } from './template/inspect.ts';
 export type {
   AlignPolicy,
   ChartSlotDef,

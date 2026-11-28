@@ -5,16 +5,21 @@ import { parseHex } from '../color/space.ts';
 import { FREE_STYLE_ROLES, freeBaseRefusal, freeKitOrReason } from '../free/kit.ts';
 import type { Template } from '../render/render.ts';
 import type { PptxPackage } from '../pptx/package.ts';
+import { NS, descendants, parseXml, rootElement } from '../pptx/xml.ts';
+import type { Element } from '../pptx/xml.ts';
+import { takesSize } from '../render/text.ts';
+import type { FontMetrics } from '../text/fonts.ts';
+import { measuredBudgets } from './budgets.ts';
 import { checkManifest } from './check.ts';
 import type { ManifestIssue } from './check.ts';
 import { VARIANTS, deriveVariant } from './derive.ts';
 import type { PatternVariant } from './derive.ts';
 import { OVERLAP, detectRepeat, droppedShapes, movedRowSlots, rowFit, rowOnSlide, rowSpan } from './rows.ts';
-import { inspectTemplate } from './inspect.ts';
+import { asStated, inspectTemplate } from './inspect.ts';
 import type { ShapeInfo, SlideInfo, TemplateInfo } from './inspect.ts';
 import { CHARACTER_WIDTH, LEAST_TEXT_SIZE, rowLayout, templateTextProblem } from './manifest.ts';
-import type { AlignPolicy, Direction, EmptyPolicy, ImageKind, PatternDef, SlideBox, SlotDef, TableTextStyle, TemplateManifest } from './manifest.ts';
-import { ROLES, boxCapacity, rolesFor, rowRoom, shapeText, slotFromShape, slotName, tableLimits } from './measure.ts';
+import type { AlignPolicy, Direction, EmptyPolicy, ImageKind, PatternDef, SlideBox, SlotDef, TableTextStyle, TemplateManifest, TextSlotDef } from './manifest.ts';
+import { FIGURE, ROLES, boxCapacity, inheritsSmallSize, rolesFor, rowRoom, shapeText, slotFromShape, slotName, tableLimits, textLimits } from './measure.ts';
 import type { Role } from './measure.ts';
 
 /** New values for a slot. `null` clears an optional setting. Each applies to slots of the kind noted. */
@@ -116,7 +121,29 @@ export type ManifestChange =
    * `spread` lets fewer lines than drawn stand further apart, up to that factor; `null` keeps the drawn step.
    */
   | { op: 'setRepeat'; pattern: string; min?: number; max?: number; item?: string; span?: { left: number; right: number } | null; widen?: number | null; emphasis?: number | null; spread?: number | null }
-  | { op: 'removeRepeat'; pattern: string };
+  | { op: 'removeRepeat'; pattern: string }
+  /**
+   * Counts again the budgets of text slots whose shape is a placeholder that takes its place or
+   * the size of its text from its slide layout (from 0.11.0), where the slot still shows the
+   * reading before 0.11.0: a `size` that is not the size its text has (it was read at 14 pt), or
+   * the length of its sample for a budget on a shape that takes its place from its layout (it was
+   * read with no room). Each such slot gets the `maxChars` and the `size` a slot made from its
+   * shape today gets (`addSlot`), in the area and at the font size the slot states where it states
+   * them. A budget that was counted in a box at 14 pt comes down. A slot of a row is counted in
+   * every item, and all get the least any of them holds. A template loaded with its fonts is
+   * measured, as `measuredBudgets` measures it. Nothing else is changed, and no manifest is ever
+   * counted again unasked: this is the one way. The slides the software lays out read a title's
+   * `size` too: on such a template they were set too small, and are set from the title's real
+   * size once it is counted again.
+   *
+   * Left as they are: a slot made or set since 0.11.0, a slot whose shape states its own place and
+   * size, a deck field, a slot that keeps or drops its shape, and the budget of a big number,
+   * which holds what its sample shows; its `size` is still set. A big number is guessed from the
+   * sample (see template-studio.md), and a title is never one. With nothing to count the change is
+   * rejected with the reason. `pattern` counts one pattern, and `slot` one slot of it; without
+   * them, every pattern.
+   */
+  | { op: 'recountBudgets'; pattern?: string; slot?: string };
 
 export interface ChangeResult {
   manifest: TemplateManifest;
@@ -166,7 +193,7 @@ export function changeWith(template: Template, changes: ManifestChange[], info: 
   changes.forEach((change, index) => {
     const next = structuredClone(manifest);
     try {
-      const message = apply(next, change, info, template.pkg);
+      const message = apply(next, change, info, template.pkg, template.fonts);
       const before = new Set(errors(manifest));
       const fresh = errors(next).filter((error) => !before.has(error));
       if (fresh.length > 0) reject(fresh.join('; '));
@@ -180,7 +207,7 @@ export function changeWith(template: Template, changes: ManifestChange[], info: 
   return { manifest, applied, rejected, issues: checkManifest({ pkg: template.pkg, manifest }, info) };
 }
 
-function apply(manifest: TemplateManifest, change: ManifestChange, info: TemplateInfo, pkg: PptxPackage): string {
+function apply(manifest: TemplateManifest, change: ManifestChange, info: TemplateInfo, pkg: PptxPackage, fonts?: FontMetrics): string {
   const patternOf = (id: string): PatternDef => manifest.patterns.find((pattern) => pattern.id === id) ?? reject(`there is no pattern "${id}"`);
   const slideOf = (pattern: PatternDef): SlideInfo => info.slides[pattern.sourceSlide - 1] ?? reject(`pattern "${pattern.id}" points at slide ${pattern.sourceSlide}, which the template does not have`);
   const freeId = (raw: string): string => {
@@ -420,6 +447,9 @@ function apply(manifest: TemplateManifest, change: ManifestChange, info: Templat
       return `"${pattern.id}": shape #${shape.id} is ${existing ? 'now' : 'a new slot,'} "${name}", ${describeSlot(slot)}.`;
     }
 
+    case 'recountBudgets':
+      return recount(manifest, change, info, pkg, fonts);
+
     case 'removeSlot': {
       const pattern = patternOf(change.pattern);
       const slot = pattern.slots.find((candidate) => candidate.name === change.slot) ?? reject(`"${pattern.id}" has no slot "${change.slot}"`);
@@ -481,11 +511,22 @@ function apply(manifest: TemplateManifest, change: ManifestChange, info: Templat
       // Items of a row must match, so a change to one item's slot is made to that slot of every item.
       const targets = row ? row.names.map((name) => pattern.slots.find((candidate) => candidate.name === name)).filter((candidate): candidate is SlotDef => !!candidate) : [slot];
 
+      // A size is written in the properties a run of the text states. A text that states none keeps
+      // the size its layout sets whatever the slot says: such a size is not taken, and no budget is counted at it.
+      if (typeof patch.fontSize === 'number') {
+        const unsized = targets.find((target) => !takesFontSize(pkg, slide, target));
+        if (unsized) {
+          const shown = slide.shapes.find((candidate) => candidate.id === unsized.shapeId)?.fontSizes?.[0];
+          reject(`a font size cannot be set on "${unsized.name}": the text of shape #${unsized.shapeId} states no properties of its own for a size to be written in, so it keeps the ${shown !== undefined ? `${shown} pt` : 'size'} its slide layout sets. Set the size in the template's file`);
+        }
+      }
+
       const notes: string[] = [];
       for (const target of targets) {
         const shape = slide.shapes.find((candidate) => candidate.id === target.shapeId);
         const derived = derive(target, patch, shape, slide, info);
         const record = target as unknown as Record<string, unknown>;
+        const sized = target.kind === 'text' && target.fontSize !== undefined;
         for (const [key, value] of Object.entries({ ...patch, ...derived })) {
           if (value === undefined || key === 'name') continue;
           if (value === null || (key === 'empty' && value === 'error')) delete record[key];
@@ -494,6 +535,17 @@ function apply(manifest: TemplateManifest, change: ManifestChange, info: Templat
           else record[key] = value;
         }
         if (target === slot) for (const [key, value] of Object.entries(derived)) notes.push(`${key} follows at ${value}`);
+        // A deck's text size is a factor on the sizes runs state. A slot that states a size is reached by it;
+        // one that states none again, on small text whose size its layout sets, is not (see slotFromShape).
+        if (target.kind === 'text' && patch.scales === undefined && shape?.inherits?.fontSize) {
+          if (typeof patch.fontSize === 'number' && target.scales === false) {
+            delete record.scales;
+            if (target === slot) notes.push('the text size of a deck applies to it now that it states a size');
+          } else if (patch.fontSize === null && sized && target.scales === undefined && inheritsSmallSize(shape)) {
+            record.scales = false;
+            if (target === slot) notes.push('the text size of a deck no longer applies: its slide layout sets its size');
+          }
+        }
       }
       if (patch.name !== undefined) {
         const name = slotName(patch.name, '') || reject('a slot name is made of letters and digits and starts with a letter');
@@ -648,6 +700,205 @@ function inRow(pattern: PatternDef, name: string): { names: string[] } | undefin
     if (names.includes(name)) return { names };
   }
   return undefined;
+}
+
+/** Why `recountBudgets` leaves a slot as it is. */
+type Left = 'kind' | 'field' | 'kept' | 'none' | 'shape' | 'own' | 'counted';
+
+/** Each reason, said of the one slot that was named. */
+const LEFT: Record<Left, string> = {
+  kind: 'only a text slot has a budget of characters',
+  field: 'it is a deck field, whose text is one value for the whole deck',
+  kept: 'nothing is written in its shape, which the pattern keeps as the template shows it or takes off the slide',
+  none: 'it states no budget',
+  shape: 'it points at no text of its slide',
+  own: 'its shape states its own place and the size of its text, and its budget was counted from them',
+  counted: 'its budget and its size are what its shape gives already, or were set since',
+};
+
+/** The same reasons, said of the text slots of a pattern or of a template, by how many each holds for. */
+function leftAll(left: Map<Left, number>): string {
+  const said = (reason: Left, n: number): string => {
+    const one = n === 1;
+    if (reason === 'own') return `${n} ${one ? 'has a shape that states its' : 'have shapes that state their'} own place and size`;
+    if (reason === 'counted') return `${n} ${one ? 'is' : 'are'} counted already`;
+    if (reason === 'field') return `${n} ${one ? 'is a deck field' : 'are deck fields'}`;
+    if (reason === 'kept') return `${n} ${one ? 'keeps or drops its shape' : 'keep or drop their shapes'}`;
+    if (reason === 'none') return `${n} ${one ? 'states' : 'state'} no budget`;
+    return `${n} ${one ? 'points at no text of its slide' : 'point at no text of their slides'}`;
+  };
+  const order: Left[] = ['own', 'counted', 'field', 'kept', 'none', 'shape'];
+  const parts = order.flatMap((reason) => (left.get(reason) ? [said(reason, left.get(reason) as number)] : []));
+  return parts.length > 0 ? parts.join('; ') : 'there is no text slot in it';
+}
+
+/**
+ * Whether a slot holds a big number, by what can be told of it: a manifest keeps no role. Never a
+ * title or a list. A short sample (sixteen characters at most) that is a figure with its signs
+ * and units ("87%", "2.4M", "XX%"), that starts with one ("$12.5 million", "6 min"), or that has
+ * a digit in it under a budget of ten characters or fewer. Such a slot holds what its sample
+ * shows, however much room its box has.
+ */
+function looksLikeFigure(slot: TextSlotDef, shape: ShapeInfo): boolean {
+  if (slot.maxParagraphs !== undefined || slot.maxChars === undefined) return false;
+  if (shape.placeholder === 'title' || shape.placeholder === 'ctrTitle' || /^(slide)?(title|subtitle|heading|subheading)\d*$/i.test(slot.name)) return false;
+  const sample = shapeText(shape);
+  if (sample.length > 16) return false;
+  if (FIGURE.test(sample) && /[\dxX]/.test(sample)) return true;
+  return /\d/.test(sample) && (slot.maxChars <= 10 || /^[\s$€₪£+\-−–]*\d/.test(sample));
+}
+
+/**
+ * `recountBudgets`: counts again the budgets that still show the reading before 0.11.0, and no
+ * other. That reading gave a placeholder which takes the size of its text from its slide layout
+ * 14 pt, and one which takes its place from there no room at all: a slot made from it has a `size`
+ * that is not the size of its text, or the length of its sample for a budget. A slot that shows
+ * neither was made from the shape as it is read today, or was set since, and is left as it is.
+ */
+function recount(manifest: TemplateManifest, change: Extract<ManifestChange, { op: 'recountBudgets' }>, info: TemplateInfo, pkg: PptxPackage, fonts?: FontMetrics): string {
+  if (change.slot !== undefined && change.pattern === undefined) reject('a slot is counted again in its pattern: name the pattern too');
+  const patterns = change.pattern !== undefined ? [manifest.patterns.find((pattern) => pattern.id === change.pattern) ?? reject(`there is no pattern "${change.pattern}"`)] : manifest.patterns;
+  if (change.slot !== undefined && !patterns[0]?.slots.some((slot) => slot.name === change.slot)) reject(`"${change.pattern}" has no slot "${change.slot}"`);
+  const stated = asStated(info);
+
+  interface Plan {
+    slot: TextSlotDef;
+    shape: ShapeInfo;
+    /** The size the text is set at, and the size the slot sets where the renderer can write it. */
+    own?: number;
+    set?: number;
+    /** What a slot made from the shape today holds, in the area and at the size the slot states. */
+    maxChars: number;
+    stale: boolean;
+    unscaled: boolean;
+    figure: boolean;
+    before: { maxChars: number; size?: number; scales?: boolean };
+  }
+  const planOf = (slot: SlotDef, slide: SlideInfo, was: SlideInfo | undefined): Left | Plan => {
+    if (slot.kind !== 'text') return 'kind';
+    if (slot.deckField) return 'field';
+    if (slot.empty === 'keep' || slot.empty === 'drop') return 'kept';
+    if (slot.maxChars === undefined) return 'none';
+    const shape = slide.shapes.find((candidate) => candidate.id === slot.shapeId);
+    if (!shape || shape.kind !== 'text') return 'shape';
+    if (!shape.inherits) return 'own';
+    const own = shape.fontSizes?.[0];
+    // A size the slot states counts where the renderer can write it (see takesFontSize); elsewhere the text is shown at its own.
+    const set = slot.fontSize !== undefined && takesFontSize(pkg, slide, slot) ? slot.fontSize : undefined;
+    const size = set ?? own;
+    const limits = textLimits({ ...shape, box: slot.box ?? shape.box, ...(size !== undefined ? { fontSizes: [size] } : {}) }, info, slot.maxParagraphs !== undefined ? 'list' : 'text');
+    // What the reading before 0.11.0 gave a shape with no place: the length of its sample, and two characters at least for a number.
+    const old = textLimits(was?.shapes.find((candidate) => candidate.id === slot.shapeId) ?? shape, info, 'text').maxChars;
+    const staleSize = shape.inherits.fontSize === true && own !== undefined && slot.size !== own;
+    const stalePlace = shape.inherits.box === true && (slot.maxChars === old || slot.maxChars === Math.max(old, 2));
+    const plan: Plan = {
+      slot,
+      shape,
+      maxChars: limits.maxChars,
+      stale: staleSize || stalePlace,
+      // Small text at a size no run states is not enlarged with a deck's text: its budget is not cut for it either.
+      unscaled: set === undefined && slot.scales === undefined && inheritsSmallSize(shape),
+      figure: looksLikeFigure(slot, shape),
+      before: { maxChars: slot.maxChars, ...(slot.size !== undefined ? { size: slot.size } : {}), ...(slot.scales !== undefined ? { scales: slot.scales } : {}) },
+    };
+    if (own !== undefined) plan.own = own;
+    if (set !== undefined) plan.set = set;
+    return plan;
+  };
+
+  const left = new Map<Left, number>();
+  let named: Left | undefined;
+  const leave = (reason: Left, slots: number) => {
+    if (reason !== 'kind') left.set(reason, (left.get(reason) ?? 0) + slots);
+    named = reason;
+  };
+  const families: Array<{ pattern: PatternDef; plans: Plan[]; counted: boolean; figure: boolean }> = [];
+  for (const pattern of patterns) {
+    const slide = info.slides[pattern.sourceSlide - 1];
+    if (!slide) continue;
+    const was = stated.slides[pattern.sourceSlide - 1];
+    const seen = new Set<string>();
+    for (const slot of pattern.slots) {
+      if (seen.has(slot.name)) continue;
+      // The items of a row are alike: a slot of a row is counted in every item, and all get the least any of them holds.
+      const row = inRow(pattern, slot.name);
+      const members = row ? pattern.slots.filter((candidate) => row.names.includes(candidate.name)) : [slot];
+      for (const member of members) seen.add(member.name);
+      if (change.slot !== undefined && !members.some((member) => member.name === change.slot)) continue;
+      const judged = members.map((member) => planOf(member, slide, was));
+      const reason = judged.find((entry): entry is Left => typeof entry === 'string');
+      if (reason) {
+        leave(reason, members.length);
+        continue;
+      }
+      const plans = judged as Plan[];
+      const counted = plans.some((plan) => plan.stale);
+      if (!counted && !plans.some((plan) => plan.unscaled)) {
+        leave('counted', members.length);
+        continue;
+      }
+      const figure = counted && plans.every((plan) => plan.figure);
+      const budget = Math.min(...plans.map((plan) => plan.maxChars));
+      for (const plan of plans) {
+        if (counted && !figure) plan.slot.maxChars = budget;
+        if (counted && plan.own !== undefined) plan.slot.size = plan.own;
+        if (plan.unscaled) plan.slot.scales = false;
+      }
+      families.push({ pattern, plans, counted, figure });
+    }
+  }
+
+  // A template loaded with its fonts is measured: a slot takes the budget `measuredBudgets` gives
+  // it, the text that fits less the margin, in place of the estimate from the size of its box. A
+  // budget that a studio had set from a measurement is then what it was. The items of a row share
+  // the least any of them measures; a slot set in a typeface that was not supplied keeps the estimate.
+  let measured = false;
+  if (fonts && families.some((family) => family.counted && !family.figure)) {
+    const fits = new Map(measuredBudgets({ pkg, manifest, fonts }).map((budget) => [`${budget.pattern}\n${budget.slot}`, budget.suggested]));
+    for (const family of families) {
+      if (!family.counted || family.figure) continue;
+      const least = Math.min(...family.plans.flatMap((plan) => fits.get(`${family.pattern.id}\n${plan.slot.name}`) ?? []));
+      if (!Number.isFinite(least)) continue;
+      for (const plan of family.plans) plan.slot.maxChars = least;
+      measured = true;
+    }
+  }
+
+  const counted = new Map<string, string[]>();
+  for (const { pattern, plans, figure } of families) {
+    const changed = plans.some((plan) => plan.slot.maxChars !== plan.before.maxChars || plan.slot.size !== plan.before.size || plan.slot.scales !== plan.before.scales);
+    if (!changed) {
+      leave('counted', plans.length);
+      continue;
+    }
+    const { slot, before, set, maxChars } = plans[0] as Plan;
+    const budget = slot.maxChars !== before.maxChars ? `${before.maxChars} to ${slot.maxChars} characters` : `${slot.maxChars} characters as before`;
+    const was = slot.size !== before.size ? `read at ${slot.size} pt${before.size !== undefined ? ` where it was ${before.size}` : ''}` : '';
+    // A budget counted at a size the slot sets is said so: the size the shape is read at is another.
+    const read = set !== undefined ? ` at the ${set} pt the slot sets${was ? ` (its shape is ${was})` : ''}` : was ? `, ${was}` : '';
+    const scales = slot.scales !== before.scales ? ', and not cut for a deck with larger text, which does not enlarge a size that the slide layout sets' : '';
+    const kept = figure && maxChars !== before.maxChars ? ' (kept as the budget of a figure: set maxChars if it is running text)' : '';
+    const row = plans.length > 1 ? ` (in each of the ${plans.length} ${pattern.repeat?.item ?? 'item'}s)` : '';
+    if (!counted.has(pattern.id)) counted.set(pattern.id, []);
+    (counted.get(pattern.id) as string[]).push(`"${slot.name}" ${budget}${read}${scales}${kept}${row}`);
+  }
+  if (counted.size === 0) {
+    if (change.slot !== undefined) reject(`"${change.slot}" has no budget to count again: ${LEFT[named ?? 'counted']}`);
+    reject(`no text slot of ${change.pattern !== undefined ? `"${change.pattern}"` : 'the template'} has a budget to count again: ${leftAll(left)}`);
+  }
+  return `Counted again from the shapes${measured ? ", and measured with the template's fonts" : ''}. ${[...counted].map(([id, said]) => `"${id}": ${said.join('; ')}`).join('. ')}.`;
+}
+
+/**
+ * Whether a font size that a slot states reaches the text of its shape: the renderer writes it in
+ * the properties a run states, and a text whose runs state none keeps the size its layout sets
+ * (see `takesSize`). A shape that is not found is another check's to report.
+ */
+function takesFontSize(pkg: PptxPackage, slide: SlideInfo, slot: SlotDef): boolean {
+  if (slot.kind !== 'text' || !pkg.has(slide.part)) return true;
+  const props = descendants(rootElement(parseXml(pkg.readText(slide.part))), NS.p, 'cNvPr').find((entry) => entry.getAttribute('id') === slot.shapeId);
+  const shape = props?.parentNode?.parentNode;
+  return !shape || shape.nodeType !== 1 || takesSize(shape as Element, slot.styleRun);
 }
 
 /** Limits that follow from a change when the change does not state them: a budget after a new size or area. */

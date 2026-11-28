@@ -233,7 +233,8 @@ function scan(template: Template): Scan {
   const known = cache.get(key);
   if (known) return known;
 
-  const info = inspectTemplate(pkg);
+  // Read as its slides state it: the scan finds the place of a placeholder that states none itself (`placeOf`).
+  const info = inspectTemplate(pkg, { inherited: false });
   const pres = readPresentation(pkg);
   const styles = new TextStyles(pkg);
   // The usual title of a real template is a placeholder with no position of its own on the slide.

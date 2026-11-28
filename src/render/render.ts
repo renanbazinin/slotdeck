@@ -233,6 +233,8 @@ ${colors?.key}` : assetId;
     return found;
   };
   let textStyles: TextStyles | undefined;
+  /** How the place a slot's shape takes from its layout is turned, asked when a box gives the shape a place of its own (see `placeShape`). */
+  const turnOf = (pattern: PatternDef, slot: SlotDef) => () => (textStyles ??= new TextStyles(source)).inheritedTurn(pattern.sourceSlide, slot.shapeId);
   const usedSlideParts = new Set<string>();
   /** Where each picture of the deck stands, by slide and shape: what a deck kept in its file names its pictures by. */
   const placed: Array<{ asset: string; slide: number; shape: string; recolored: boolean }> = [];
@@ -285,7 +287,7 @@ ${colors?.key}` : assetId;
         removeNode(shape);
       } else if (action.type === 'keep') {
         // A part of the design that a derived pattern shows in another place.
-        if ((slot.kind === 'text' || slot.kind === 'image') && slot.box) inSlot(number, slot.name, () => moveShape(shape, slot.box as SlideBox, pres.slideWidth, pres.slideHeight));
+        if ((slot.kind === 'text' || slot.kind === 'image') && slot.box) inSlot(number, slot.name, () => moveShape(shape, slot.box as SlideBox, pres.slideWidth, pres.slideHeight, turnOf(pattern, slot)));
       } else if (action.type === 'text' && slot.kind === 'text') {
         const align = slot.alignOnDirectionChange ?? manifest.alignOnDirectionChange ?? 'flip';
         const text: TextOptions = { flipAlign: directionChanged && align === 'flip', ...writing };
@@ -296,7 +298,7 @@ ${colors?.key}` : assetId;
           if (accent) text.strongColor = accent;
         }
         setShapeText(shape, action.paragraphs, slot.styleRun ? { ...text, styleRun: slot.styleRun } : text);
-        if (slot.box) inSlot(number, slot.name, () => placeShape(shape, slot.box as SlideBox, pres.slideWidth, pres.slideHeight));
+        if (slot.box) inSlot(number, slot.name, () => placeShape(shape, slot.box as SlideBox, pres.slideWidth, pres.slideHeight, turnOf(pattern, slot)));
         const change: Parameters<typeof adjustText>[1] = {};
         if (slot.fontSize !== undefined) change.size = slot.fontSize;
         if (textScale !== 1 && scalesWithText(slot)) change.scale = textScale;

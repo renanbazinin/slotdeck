@@ -10,6 +10,7 @@ import { NS, childElement, childElements, descendants, parseXml, path, rootEleme
 import type { Element } from '../src/pptx/xml.ts';
 import { placeShape } from '../src/render/repeat.ts';
 import { writable } from '../src/util/chars.ts';
+import { placeholdersPptx, withPart } from './by-hand.ts';
 import { buildFixturePptx, fixtureManifest, fixtureWithSlide } from './fixture.ts';
 
 const fixture = buildFixturePptx();
@@ -341,4 +342,41 @@ test('a place is made where a shape states its properties, and a box is refused 
   assert.throws(() => placeShape(inside, box, 1000, 400), /not inside a group/);
   // In a deck the refusal names its slide and its slot: the icon stays as drawn (`empty: 'keep'`), in a group, and is given a box.
   assert.throws(() => render({ slides: [contentSlide()] }, {}, withBox('icon', box)), /^Error: slide 1 \/ icon: a box can only be set for a shape that is not inside a group$/);
+});
+
+test('a placeholder that its layout turns stays turned when a box gives it a place of its own', () => {
+  // PowerPoint takes a place whole: a slide that states one states how it is turned too, or the shape lies flat.
+  // The body of slide 2 of the deck made by hand, set on its side and mirrored by its slide layout (a caption down the edge of a photo album).
+  const place = '<a:off x="457200" y="1600200"/><a:ext cx="8229600" cy="4525963"/>';
+  const body = /(<p:ph idx="1"\/><\/p:nvPr><\/p:nvSpPr>)<p:spPr\/>/;
+  const plain = placeholdersPptx();
+  const turned = withPart(plain, 'ppt/slideLayouts/slideLayout2.xml', (xml) => xml.replace(body, `$1<p:spPr><a:xfrm rot="16200000" flipH="1">${place}</a:xfrm></p:spPr>`));
+  assert.notDeepEqual(turned, plain);
+  const manifest = (box?: { x: number; y: number; w: number; h: number }): TemplateManifest => ({
+    version: 1,
+    name: 'by hand',
+    language: 'en',
+    direction: 'ltr',
+    patterns: [{ id: 'content', sourceSlide: 2, description: 'A title over a list.', slots: [{ name: 'title', kind: 'text', shapeId: '2' }, { name: 'list', kind: 'text', shapeId: '3', ...(box ? { box } : {}) }] }],
+  });
+  const propsOf = (file: Uint8Array, box?: { x: number; y: number; w: number; h: number }) => {
+    const result = renderDeck(loadTemplate(file, manifest(box)), { version: 1, slides: [{ pattern: 'content', slots: { title: 'Where we are', list: 'Passes grew by a third' } }] });
+    return /<p:ph idx="1"\/><\/p:nvPr><\/p:nvSpPr>(<p:spPr\/>|<p:spPr>.*?<\/p:spPr>)/.exec(PptxPackage.load(result.pptx).readText('ppt/slides/slide1.xml'))?.[1];
+  };
+  // The box its layout gives it, stated on the slide: the same shape in the same place, turned as it was.
+  const same = { x: 457200 / 9144000, y: 1600200 / 6858000, w: 8229600 / 9144000, h: 4525963 / 6858000 };
+  assert.equal(propsOf(turned, same), `<p:spPr><a:xfrm rot="16200000" flipH="1">${place}</a:xfrm></p:spPr>`);
+  assert.equal(propsOf(turned), '<p:spPr/>', 'with no box it states no place, as before');
+  // A turn that the slide master sets is the layout's to pass on.
+  const fromMaster = withPart(plain, 'ppt/slideMasters/slideMaster1.xml', (xml) => xml.replace(`<a:xfrm>${place}</a:xfrm>`, `<a:xfrm rot="5400000">${place}</a:xfrm>`));
+  assert.notDeepEqual(fromMaster, plain);
+  assert.equal(propsOf(fromMaster, same), `<p:spPr><a:xfrm rot="5400000">${place}</a:xfrm></p:spPr>`);
+  // A place that is not turned states none, as before.
+  assert.equal(propsOf(plain, same), `<p:spPr><a:xfrm>${place}</a:xfrm></p:spPr>`);
+
+  // A shape that states its own place is turned as it says, and is not asked how its layout turns it.
+  const tree = rootElement(parseXml(`<p:spTree xmlns:a="${NS.a}" xmlns:p="${NS.p}"><p:sp><p:nvSpPr/><p:spPr><a:xfrm rot="60000"><a:off x="1" y="2"/><a:ext cx="3" cy="4"/></a:xfrm></p:spPr></p:sp></p:spTree>`));
+  const own = childElements(tree)[0] as Element;
+  placeShape(own, { x: 0.25, y: 0.5, w: 0.5, h: 0.25 }, 1000, 400, () => assert.fail('a shape with a place of its own takes nothing from its layout'));
+  assert.equal(path(own, [NS.p, 'spPr'], [NS.a, 'xfrm'])?.getAttribute('rot'), '60000');
 });

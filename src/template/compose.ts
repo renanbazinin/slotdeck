@@ -18,11 +18,12 @@ import { TextStyles } from '../text/styles.ts';
 import { changeWith } from './change.ts';
 import type { ManifestChange } from './change.ts';
 import { checkManifest } from './check.ts';
-import { inspectTemplate } from './inspect.ts';
+import { asStated, inspectTemplate } from './inspect.ts';
 import type { Box, ShapeInfo, SlideInfo, TemplateInfo } from './inspect.ts';
 import type { PatternDef, SlotDef, TemplateManifest } from './manifest.ts';
 import { measuredBudgets } from './budgets.ts';
 import { frameFacts, inFrameBand, isFramePlaceholder, shapeText } from './measure.ts';
+import type { FrameFacts } from './measure.ts';
 import { sampleDeck } from './sample.ts';
 
 /** The columns and rows of the grid a design is drawn on. */
@@ -143,6 +144,8 @@ export class DesignError extends Error {
 // The kit
 
 const EMU_PER_INCH = 914400;
+/** The composer reads a template as its slides state it, as the kit of free slides does: it finds the place of a placeholder that states none itself. */
+const AS_STATED = { inherited: false } as const;
 const round = (value: number) => Math.round(value * 10000) / 10000;
 const right = (box: Box) => box.x + box.w;
 const bottom = (box: Box) => box.y + box.h;
@@ -195,20 +198,19 @@ function pickBase(manifest: TemplateManifest, info: TemplateInfo, wanted?: strin
  * 0.5.0, when a sample the template repeats under its titles stayed too, so that a layout made
  * then is built in the same place after the manifest was put right.
  */
-function staying(base: PatternDef, slide: SlideInfo, info: TemplateInfo): { stays: Set<string>; laid: Set<string> } {
-  const frame = frameFacts(info);
+function staying(base: PatternDef, slide: SlideInfo, frame: FrameFacts): { stays: Set<string>; laid: Set<string> } {
   const stays = new Set<string>();
   const laid = new Set<string>();
   // A text the pattern fills is content, even when its sample is the same on many slides.
   const filled = new Set(base.slots.filter((slot) => slot.kind === 'text' && !slot.deckField && slot.empty !== 'drop').map((slot) => slot.shapeId));
   for (const shape of slide.shapes) {
-    const text = shape.kind === 'text' ? shapeText(shape) : '';
-    const repeated = frame.repeatedTexts.includes(text);
+    const repeated = frame.repeats(slide.number, shape);
+    const field = frame.isField(slide.number, shape);
     // A sample repeated in the content, such as "Subtitle", which a draft made a deck field and prepareManifest a slot.
-    if (repeated && !frame.fieldTexts.includes(text)) laid.add(shape.id);
+    if (repeated && !field) laid.add(shape.id);
     if (filled.has(shape.id)) continue;
     if (frame.isFrame(shape) || repeated) laid.add(shape.id);
-    if (frame.isFrame(shape) || frame.fieldTexts.includes(text)) stays.add(shape.id);
+    if (frame.isFrame(shape) || field) stays.add(shape.id);
   }
   // A deck field stays where the frame shows it. One in the content is a sample the template
   // repeats under its titles, which a draft made a field: it goes with the rest of the content.
@@ -241,16 +243,29 @@ function runsThrough(shape: ShapeInfo, area: Box): boolean {
   return false;
 }
 
+/**
+ * What repeats on a template's slides, for the composer. The composer reads a template as its
+ * slides state it, and asks this of that reading, as it always did. A deck of three to five slides
+ * has a frame from 0.11.0, by a rule that looks at the size of its texts: that deck is read here
+ * with what its placeholders take from their layout, as `styleManifest` and a draft read it, so
+ * that there is one answer to what its frame is.
+ */
+function frameOf(pkg: PptxPackage, info: TemplateInfo): FrameFacts {
+  const total = info.slides.length;
+  return total >= 3 && total < 6 ? frameFacts(inspectTemplate(pkg)) : frameFacts(info);
+}
+
 /** The area the composed content may use: within the margins the template's content keeps, under the header and above the footer. */
-function contentArea(manifest: TemplateManifest, info: TemplateInfo, slide: SlideInfo, stays: Set<string>, title: Box, placed?: (slide: number, shape: ShapeInfo) => Box): Box {
+function contentArea(manifest: TemplateManifest, info: TemplateInfo, frame: FrameFacts, slide: SlideInfo, stays: Set<string>, title: Box, placed?: (slide: number, shape: ShapeInfo) => Box): Box {
   const lefts: number[] = [];
   const rights: number[] = [];
   const used = new Set(manifest.patterns.map((pattern) => pattern.sourceSlide));
-  const frame = frameFacts(info);
   const within = (box: Box) => box.w > 0 && box.w < 0.9 && box.x > 0.005 && right(box) < 0.995;
+  // A text of a short deck's own (a line at its foot, from 0.11.0) is no content: where it stands says nothing of where content does.
+  const own = (number: number, shape: ShapeInfo) => frame.short && frame.isField(number, shape);
   for (const number of used) {
     const all = (info.slides[number - 1]?.shapes ?? []).filter((shape) => shape.kind !== 'group' && !isFramePlaceholder(shape));
-    let boxes = all.filter((shape) => !frame.isFrame(shape)).map((shape) => shape.box).filter(within);
+    let boxes = all.filter((shape) => !frame.isFrame(shape) && !own(number, shape)).map((shape) => shape.box).filter(within);
     // A slide whose every text is a placeholder that takes its place from the slide layout states
     // no box at all (from 0.10.1): its content stands where the layout, or the master, puts its
     // body. Such a body often spans nine tenths of the slide, which is its content area and no
@@ -333,9 +348,17 @@ const ALIGN: Record<string, string> = { l: 'left-aligned', r: 'right-aligned', c
  * slide whose frame it stands on, and every distinct text style and ornament its layouts use. No
  * model, and nothing is changed. `undefined` when the template has no layout with a title to
  * stand on.
+ *
+ * `inspected` is what `inspectTemplate` gave for the template's file, passed to save reading it
+ * again: the kit is the same with it and without it, however it was read ({@link asStated}).
  */
 export function designKit(template: Template, inspected?: TemplateInfo, base?: string): DesignKit | undefined {
-  return kitWith(template, inspected ?? inspectTemplate(template.pkg), base)?.kit;
+  return kitWith(template, statedOr(template, inspected), base)?.kit;
+}
+
+/** A template as the composer reads it: what the caller read already, taken as its slides state it, or read so now. */
+function statedOr(template: Template, inspected?: TemplateInfo): TemplateInfo {
+  return inspected ? asStated(inspected) : inspectTemplate(template.pkg, AS_STATED);
 }
 
 export interface KitParts {
@@ -352,7 +375,7 @@ export interface KitParts {
  * the software lays out itself; `undefined` when the template has no layout with a title.
  */
 export function frameParts(template: Template, base?: string, inspected?: TemplateInfo): KitParts | undefined {
-  return kitWith(template, inspected ?? inspectTemplate(template.pkg), base);
+  return kitWith(template, statedOr(template, inspected), base);
 }
 
 /** The name a composed slide carries in the pptx, so that a kit leaves it out. */
@@ -377,14 +400,15 @@ function kitWith(template: Template, info: TemplateInfo, wanted?: string): KitPa
   const picked = pickBase(manifest, info, wanted);
   if (!picked) return undefined;
   const { pattern: base, slide, title } = picked;
-  const { stays, laid } = staying(base, slide, info);
+  const frame = frameOf(template.pkg, info);
+  const { stays, laid } = staying(base, slide, frame);
   const titleShape = slide.shapes.find((shape) => shape.id === title.shapeId) as ShapeInfo;
   const text = new TextStyles(template.pkg);
   const placed = (number: number, shape: ShapeInfo): Box => {
     const from = text.inheritedBox(number, shape.id);
     return from && from.cx > 0 && from.cy > 0 ? { x: round(from.x / info.slideWidth), y: round(from.y / info.slideHeight), w: round(from.cx / info.slideWidth), h: round(from.cy / info.slideHeight) } : shape.box;
   };
-  const area = contentArea(manifest, info, slide, laid, slotBox(title, titleShape), placed);
+  const area = contentArea(manifest, info, frame, slide, laid, slotBox(title, titleShape), placed);
   for (const shape of slide.shapes) if (stays.has(shape.id) && runsThrough(shape, area)) stays.delete(shape.id);
 
   const taken = Array.from({ length: GRID }, () => Array.from({ length: GRID }, () => false));
@@ -419,7 +443,7 @@ function mark(taken: boolean[][], box: Box, area: Box): void {
 /** Every distinct text style and ornament on the slides the template's patterns use. */
 function kitStyles(template: Template, info: TemplateInfo, area: Box): KitStyle[] {
   const { manifest } = template;
-  const frame = frameFacts(info);
+  const frame = frameOf(template.pkg, info);
   const styles = new TextStyles(template.pkg);
   const pres = readPresentation(template.pkg);
   const used = [...new Set(manifest.patterns.map((pattern) => pattern.sourceSlide))].sort((a, b) => a - b);
@@ -450,7 +474,7 @@ function kitStyles(template: Template, info: TemplateInfo, area: Box): KitStyle[
       const names = slotNames.get(at) ?? [];
       const look = lookOf(element);
       if (shape.kind === 'text' && element.localName === 'sp') {
-        if (deckShapes.has(at) || frame.repeatedTexts.includes(shapeText(shape))) continue;
+        if (deckShapes.has(at) || frame.repeats(number, shape)) continue;
         const text = styles.frame(number, shape.id);
         const paragraph = text?.paragraphs[0];
         if (!text || !paragraph || text.vertical) continue;
@@ -806,7 +830,7 @@ const ranges = (numbers: number[]): string => {
  * {@link DesignError} with every reason when the design cannot be built.
  */
 export function buildPattern(template: Template, design: PatternDesign): ComposedPattern {
-  const info = inspectTemplate(template.pkg);
+  const info = inspectTemplate(template.pkg, AS_STATED);
   const parts = kitWith(template, info, design.base);
   if (!parts) throw new DesignError(['The template has no layout with a title to stand on.']);
   const checked = review(design, parts, template.manifest);
@@ -938,7 +962,7 @@ function assemble(template: Template, design: PatternDesign, parts: KitParts, pl
     .filter(({ part: placedPart }) => placedPart.element.role !== 'decoration')
     .map(({ part: placedPart, id }) => ({ op: 'addSlot', pattern: design.id, shape: id, role: placedPart.element.role as Exclude<DesignRole, 'decoration'>, name: placedPart.element.name, optional: placedPart.element.optional }));
   if (placed.some((placedPart) => placedPart.element.role === 'number')) changes.push({ op: 'setPattern', pattern: design.id, figures: true });
-  const builtInfo = inspectTemplate(built.pkg);
+  const builtInfo = inspectTemplate(built.pkg, AS_STATED);
   let result = changeWith(built, changes, builtInfo);
   // A budget is what the box holds, not what the model's sample happened to be: measured with the
   // template's fonts when it has them, estimated from the box when it does not.
@@ -1204,7 +1228,7 @@ function toDesign(raw: unknown): PatternDesign {
  */
 export async function composePattern(template: Template, instruction: string, options: ComposeOptions): Promise<ComposedPattern> {
   if (!instruction.trim()) throw new Error('Say what the new layout should be.');
-  const info = inspectTemplate(template.pkg);
+  const info = inspectTemplate(template.pkg, AS_STATED);
   const parts = kitWith(template, info, options.base);
   if (!parts) throw new DesignError(['The template has no layout with a title to stand on.']);
   const schema = schemaFor(parts.kit);

@@ -13,7 +13,9 @@ import type { TextOptions } from './text.ts';
  * - Columns share the table's width equally.
  * - The table runs in the deck's reading direction, with text aligned to its start.
  * - A sample with merged cells gives its styles like any other, and the table that is built has
- *   none merged (see {@link sampleCell}). From 0.10.2; before, such a sample was refused.
+ *   none merged: each cell that a merged area covered is built as the cell that covers it (see
+ *   {@link sampleCell}), and a row that is one merged area is no sample of a heading or of a body
+ *   row (see {@link sampleRowsOf}). From 0.10.2; before, such a sample was refused.
  *
  * `aligns` sets the cells of single columns otherwise: `'r'` for a column of numbers, which are
  * read by their last digits. A column it does not name starts where reading starts.
@@ -28,11 +30,12 @@ export function setTable(frame: Element, table: TableValue, slot: TableSlotDef, 
   const grid = childElement(tbl, NS.a, 'tblGrid');
   const sampleRows = childElements(tbl, NS.a, 'tr');
   const sampleColumns = grid ? childElements(grid, NS.a, 'gridCol') : [];
-  const headerSample = sampleRows[0];
-  if (!grid || !headerSample || sampleColumns.length === 0) throw new Error('the sample table has no rows or columns to copy');
+  if (!grid || sampleRows.length === 0 || sampleColumns.length === 0) throw new Error('the sample table has no rows or columns to copy');
+  // The sample as a grid. PowerPoint keeps the grid whole: a cell's place in its row is its column, merged or not.
+  const sample = sampleRows.map((row) => childElements(row, NS.a, 'tc'));
   // With two or more body rows the first two carry the banding; a single one is simply repeated.
-  const bodySamples = sampleRows.slice(1, 3);
-  if (bodySamples.length === 0) bodySamples.push(headerSample);
+  const picked = sampleRowsOf(sample);
+  const bodySamples = picked.body.length > 0 ? picked.body : [picked.header];
 
   const doc = tbl.ownerDocument;
   if (!doc) throw new Error('table is detached from its document');
@@ -50,17 +53,15 @@ export function setTable(frame: Element, table: TableValue, slot: TableSlotDef, 
     grid.appendChild(column);
   }
 
-  const buildRow = (sample: Element, cells: string[], style: TableSlotDef['headerText']): Element => {
-    const row = sample.cloneNode(true) as Element;
+  const buildRow = (at: number, cells: string[], style: TableSlotDef['headerText']): Element => {
+    const row = (sampleRows[at] as Element).cloneNode(true) as Element;
     // Row ids must be unique, and a copied row would repeat its sample's.
     for (const extension of childElements(row, NS.a, 'extLst')) removeNode(extension);
-    const sampleCells = childElements(row, NS.a, 'tc');
+    const sampleCells = sample[at] as Element[];
     if (sampleCells.length === 0) throw new Error('a sample table row has no cells');
-    // The sample's rows above this one: a cell merged down from one of them looks there for its text (see `sampleCell`).
-    const above = sampleRows.slice(0, Math.max(0, sampleRows.indexOf(sample))).map((other) => childElements(other, NS.a, 'tc'));
-    for (const cell of sampleCells) removeNode(cell);
+    for (const cell of childElements(row, NS.a, 'tc')) removeNode(cell);
     cells.forEach((text, index) => {
-      const cell = sampleCell(sampleCells, Math.min(index, sampleCells.length - 1), above);
+      const cell = sampleCell(sample, at, Math.min(index, sampleCells.length - 1));
       const body = childElement(cell, NS.a, 'txBody');
       const cellAlign = aligns?.[index] ?? align;
       const options: TextOptions = { flipAlign: false, align: cellAlign, direction, ...(writing.language ? { language: writing.language } : {}), ...(writing.templateDirection ? { templateDirection: writing.templateDirection } : {}) };
@@ -71,8 +72,8 @@ export function setTable(frame: Element, table: TableValue, slot: TableSlotDef, 
   };
 
   const rows = [
-    buildRow(headerSample, table.header, slot.headerText),
-    ...table.rows.map((cells, index) => buildRow(bodySamples[index % bodySamples.length] as Element, cells, slot.bodyText)),
+    buildRow(picked.header, table.header, slot.headerText),
+    ...table.rows.map((cells, index) => buildRow(bodySamples[index % bodySamples.length] as number, cells, slot.bodyText)),
   ];
   for (const row of sampleRows) removeNode(row);
   for (const row of rows) tbl.appendChild(row);
@@ -93,38 +94,150 @@ export function setTable(frame: Element, table: TableValue, slot: TableSlotDef, 
 /** What makes a cell part of a merged one: how far it spans, or that a neighbour's span covers it. */
 const MERGE_MARKS = ['gridSpan', 'rowSpan', 'hMerge', 'vMerge'];
 
-/** Whether a cell is covered by the span of a neighbour: PowerPoint keeps it in the grid, with its own fill and borders and an empty text. */
-const mergedAway = (cell: Element): boolean => ['hMerge', 'vMerge'].some((name) => ['1', 'true'].includes(cell.getAttribute(name) ?? ''));
+/** Whether a cell is covered by the span of a neighbour: PowerPoint keeps it in the grid, with an empty text. */
+const marked = (cell: Element | undefined, name: 'hMerge' | 'vMerge'): boolean => cell !== undefined && ['1', 'true'].includes(cell.getAttribute(name) ?? '');
+const mergedAway = (cell: Element): boolean => marked(cell, 'hMerge') || marked(cell, 'vMerge');
 
 /**
- * A copy of the sample cell at a place in its row, as a cell of its own: what merges it with its
- * neighbours is left out, so the table that is built has one cell for each column of each row.
- *
- * A cell that a neighbour's span covers keeps what PowerPoint kept of it (its fill, its borders,
- * the room inside it) but states no text style: its text is the covering cell's. It takes its text
- * from the nearest cell of its row that has one of its own, the one before it first (the cell that
- * covers it, where it is merged along the row), and where its row has none, from the cell above it
- * that covers it.
+ * Where the cell that covers a place of the sample stands, as its row and its column: the place
+ * itself for a cell of its own. A merged area is written at its first cell (`gridSpan`,
+ * `rowSpan`); the cells after it in its rows are marked `hMerge`, and those under it `vMerge`. So
+ * the cell that covers a place is found along its row to where the area starts, then up.
  */
-function sampleCell(row: readonly Element[], index: number, above: ReadonlyArray<readonly Element[]>): Element {
-  const sample = row[index] as Element;
-  const cell = sample.cloneNode(true) as Element;
-  if (mergedAway(sample)) {
-    const own = (candidate: Element | undefined): candidate is Element => candidate !== undefined && !mergedAway(candidate);
-    const lender =
-      row.slice(0, index).reverse().find(own) ??
-      row.slice(index + 1).find(own) ??
-      above
-        .map((cells) => cells[index])
-        .reverse()
-        .find(own);
-    const text = lender && childElement(lender, NS.a, 'txBody');
-    const empty = childElement(cell, NS.a, 'txBody');
-    if (text && empty) cell.replaceChild(text.cloneNode(true), empty);
-    else if (text) cell.insertBefore(text.cloneNode(true), cell.firstChild);
+function coveringAt(sample: ReadonlyArray<readonly Element[]>, row: number, column: number): [row: number, column: number] {
+  let c = column;
+  while (c > 0 && marked(sample[row]?.[c], 'hMerge')) c--;
+  let r = row;
+  while (r > 0 && marked(sample[r]?.[c], 'vMerge')) r--;
+  return sample[r]?.[c] ? [r, c] : [row, column];
+}
+
+/** The fills a cell can state: one of them at most. */
+const CELL_FILLS = new Set(['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill']);
+/** What a cell's properties hold, in the order a file must have them. */
+const CELL_PARTS = ['lnL', 'lnR', 'lnT', 'lnB', 'lnTlToBr', 'lnBlToTr', 'cell3D', 'noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill', 'headers', 'extLst'];
+
+/**
+ * The look of a cell that a merged area covered, once it is a cell of its own: what the covering
+ * cell states (its borders, its fill, the room inside it, where its text is anchored), under
+ * whatever the covered cell states itself. PowerPoint draws a merged area by its first cell, and
+ * often writes the cells it covers with no properties at all: built from those alone, a heading
+ * across three columns has its rule under the first.
+ */
+function coveredLook(covering: Element, own: Element | undefined): Element {
+  const look = covering.cloneNode(true) as Element;
+  if (!own) return look;
+  for (let i = 0; i < own.attributes.length; i++) {
+    const attribute = own.attributes.item(i);
+    if (attribute && !attribute.name.startsWith('xmlns')) look.setAttribute(attribute.name, attribute.value);
+  }
+  const stated = childElements(own);
+  const isFill = (part: Element) => CELL_FILLS.has(part.localName ?? '');
+  for (const part of stated) {
+    for (const there of childElements(look)) {
+      if (there.localName === part.localName || (isFill(part) && isFill(there))) removeNode(there);
+    }
+  }
+  // A part the list does not name goes last, where a file keeps what it adds.
+  const order = (part: Element) => {
+    const place = CELL_PARTS.indexOf(part.localName ?? '');
+    return place < 0 ? CELL_PARTS.length : place;
+  };
+  const parts = [...childElements(look), ...stated.map((part) => part.cloneNode(true) as Element)].sort((a, b) => order(a) - order(b));
+  for (const part of parts) look.appendChild(part);
+  return look;
+}
+
+/**
+ * A copy of the sample cell at a place, as a cell of its own: what merges it with its neighbours
+ * is left out, so the table that is built has one cell for each column of each row.
+ *
+ * A cell that a merged area covers is built as the cell that covers it ({@link coveringAt}): its
+ * text style, and its look where the covered cell states none of its own ({@link coveredLook}).
+ * So a label merged down two rows is the label in both, a block across a body row is a body row,
+ * and a heading across three columns has its rule under all three.
+ */
+function sampleCell(sample: ReadonlyArray<readonly Element[]>, row: number, column: number): Element {
+  const cells = sample[row] as readonly Element[];
+  const here = cells[column] as Element;
+  const cell = here.cloneNode(true) as Element;
+  const [r, c] = coveringAt(sample, row, column);
+  const covering = sample[r]?.[c] as Element;
+  // A cell marked as covered with nothing that covers it is no merged area a file should have: it takes its text from its row, as before.
+  const own = (candidate: Element | undefined): candidate is Element => candidate !== undefined && !mergedAway(candidate);
+  const lender = covering !== here ? covering : mergedAway(here) ? (cells.slice(0, column).reverse().find(own) ?? cells.slice(column + 1).find(own)) : undefined;
+  const text = lender && childElement(lender, NS.a, 'txBody');
+  const empty = childElement(cell, NS.a, 'txBody');
+  if (text && empty) cell.replaceChild(text.cloneNode(true), empty);
+  else if (text) cell.insertBefore(text.cloneNode(true), cell.firstChild);
+  const look = covering !== here ? childElement(covering, NS.a, 'tcPr') : undefined;
+  if (look) {
+    const stated = childElement(cell, NS.a, 'tcPr');
+    const made = coveredLook(look, stated);
+    if (stated) cell.replaceChild(made, stated);
+    else cell.insertBefore(made, childElement(cell, NS.a, 'extLst') ?? null);
   }
   for (const name of MERGE_MARKS) cell.removeAttribute(name);
   return cell;
+}
+
+/**
+ * The rows of a sample that a table is built from, by their place in it: the one the heading row
+ * copies, and the one or two the body rows copy in turn.
+ *
+ * In a sample with no merged cell the first row is the heading and the two after it the body, as
+ * always. A merged sample is read by what its merges say:
+ *
+ * - A row that is one merged area across the table, among the rows of the body (the heading of a
+ *   group of rows), is no sample of a body row. It is passed over, unless the sample has no other
+ *   row to give.
+ * - Such a row at the top is the heading itself, merged across, unless the row under it is a row
+ *   of headings: one whose text is set otherwise than the text of the row after it, as headings
+ *   are set otherwise than a body and one body row is not set otherwise than the next (their
+ *   shading aside). Then the row at the top is a title over the table, and is passed over.
+ * - A heading can be two rows deep or more. The row under the heading row belongs to it where a
+ *   cell of the heading reaches down into it (`rowSpan`), or where the heading row has a cell over
+ *   several columns and the row under it looks like it and not like the row after. The table that
+ *   is built has one heading row: it copies the last of them, whose cells are one to a column.
+ */
+function sampleRowsOf(sample: ReadonlyArray<readonly Element[]>): { header: number; body: number[] } {
+  const rows = sample.map((_, index) => index);
+  if (!sample.some((cells) => cells.some((cell) => MERGE_MARKS.some((name) => cell.hasAttribute(name))))) return { header: 0, body: rows.slice(1, 3) };
+  const covering = (row: number) => (sample[row] as readonly Element[]).map((_, column) => coveringAt(sample, row, column));
+  const whole = (row: number) => (sample[row] as readonly Element[]).length > 1 && new Set(covering(row).map(([r, c]) => `${r}|${c}`)).size === 1;
+  const lookOf = (row: number, shading = true) => covering(row).map(([r, c]) => cellLook(sample[r]?.[c], shading)).join('|');
+  /** The rows under a row that are no single merged area, in order. */
+  const under = (row: number) => rows.filter((other) => other > row && !whole(other));
+
+  let header = 0;
+  if (whole(0)) {
+    const [next, after] = under(0);
+    if (next !== undefined && after !== undefined && lookOf(next, false) !== lookOf(after, false)) header = next;
+  }
+  for (;;) {
+    const [next, after] = under(header);
+    if (next === undefined) break;
+    const reaches = covering(next).some(([r]) => r <= header);
+    const spans = !whole(header) && (sample[header] as readonly Element[]).some((cell) => Number(cell.getAttribute('gridSpan') ?? 1) > 1);
+    const alike = spans && lookOf(next) === lookOf(header) && (after === undefined || lookOf(next) !== lookOf(after));
+    if (!reaches && !alike) break;
+    header = next;
+  }
+  const below = under(header).slice(0, 2);
+  return { header, body: below.length > 0 ? below : rows.filter((row) => row > header).slice(0, 2) };
+}
+
+/**
+ * What a cell looks like, as far as a heading differs from a body row: the weight, the size and
+ * the colour of its text, and its fill, which is left out where the shading of every second row
+ * is not to count.
+ */
+function cellLook(cell: Element | undefined, shading: boolean): string {
+  const props = cell && childElement(cell, NS.a, 'tcPr');
+  const fill = shading && props ? childElements(props).find((part) => CELL_FILLS.has(part.localName ?? '')) : undefined;
+  const run = cell && (descendants(cell, NS.a, 'rPr')[0] ?? descendants(cell, NS.a, 'endParaRPr')[0]);
+  const colour = (element: Element | undefined) => (element ? (descendants(element, NS.a, 'srgbClr')[0]?.getAttribute('val') ?? descendants(element, NS.a, 'schemeClr')[0]?.getAttribute('val') ?? element.localName) : '');
+  return [colour(fill), run?.getAttribute('b') ?? '', run?.getAttribute('sz') ?? '', colour(run && childElement(run, NS.a, 'solidFill'))].join(',');
 }
 
 /** The area a table's frame takes on its slide, in EMU; `undefined` for a frame that states none. */

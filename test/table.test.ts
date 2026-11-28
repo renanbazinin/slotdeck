@@ -382,8 +382,9 @@ test('a sample table with merged cells gives its styles, and the table built fro
   assert.deepEqual(built.marks, [], 'no cell of the table is merged');
   // Every cell keeps the fill PowerPoint kept for it: the heading across, the shading of every second row down.
   assert.deepEqual(built.fills, [['00683A', '00683A', '00683A'], [null, null, null], ['DCDDDE', 'DCDDDE', 'DCDDDE'], [null, null, null]]);
-  // A covered cell states no text style. The heading's second cell takes the heading's; the shaded row's first cell takes its row's.
-  assert.deepEqual(built.sizes, [['1600', '1600', '1600'], ['1500', '1400', '1400'], ['1400', '1400', '1400'], ['1500', '1400', '1400']]);
+  // A covered cell states no text style: it takes that of the cell that covers it. The heading's second cell
+  // takes the heading's, and the label merged down two rows is the label in both.
+  assert.deepEqual(built.sizes, [['1600', '1600', '1600'], ['1500', '1400', '1400'], ['1500', '1400', '1400'], ['1500', '1400', '1400']]);
   assert.deepEqual(built.bolds[0], ['1', '1', '1']);
   // A table with more columns than the sample copies the last cell of each row, covered or not.
   const last = withSampleRows([
@@ -406,6 +407,114 @@ test('a sample row that is all covered from above takes its text from the row ab
   // Each covered cell takes the text of the cell that covers it, in its own column, and keeps its own shading.
   assert.deepEqual([built.sizes[2], built.fills[2]], [['1500', '1400', '1300'], ['DCDDDE', 'DCDDDE', 'DCDDDE']]);
 
+});
+
+// 0.11.0: what 0.10.2 built from a merged sample, set right. A covered cell is built as the cell
+// that covers it, and a row that is one merged area is no sample of a heading or of a body row.
+const HEAD = '00683A';
+const head = (marks = '', text = 'SAMPLE') => sampleCellXml(marks, sampleRun(1600, true, text), HEAD);
+const plain = (marks = '', size = 1400, fill = '') => sampleCellXml(marks, sampleRun(size, false), fill);
+/** A covered cell as PowerPoint writes one: an empty text and no properties at all. */
+const bare = (marks: string) => `<a:tc${marks}><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></a:txBody><a:tcPr/></a:tc>`;
+const looksOf = (built: ReturnType<typeof builtFrom>) => built.sizes.map((row, index) => `${row.join(' ')}${built.bolds[index]?.[0] === '1' ? ' bold' : ''} ${built.fills[index]?.map((fill) => fill ?? '-').join(' ')}`);
+
+test('a cell that a merged area covered is built as the cell that covers it', () => {
+  // PowerPoint draws a merged area by its first cell, which alone states the rule under it, its room and where its text sits.
+  const ruled = `<a:tc gridSpan="3"><a:txBody><a:bodyPr/><a:lstStyle/><a:p>${sampleRun(1600, true)}</a:p></a:txBody><a:tcPr marL="45720" marR="45720" anchor="b"><a:lnB w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:lnB><a:solidFill><a:srgbClr val="${HEAD}"/></a:solidFill></a:tcPr></a:tc>`;
+  const written = withSampleRows([
+    [head(), ruled, bare(' hMerge="1"'), bare(' hMerge="1"')],
+    [plain(), plain(), plain(), plain()],
+  ]);
+  const built = builtFrom(written, ['A', 'B', 'C', 'D'], [['1', '2', '3', '4']]);
+  const heading = cellsOf(rowsOf(built.tbl)[0] as Element).slice(1).map((cell) => {
+    const props = childElement(cell, NS.a, 'tcPr') as Element;
+    return [props.getAttribute('anchor'), props.getAttribute('marL'), childElements(props).map((part) => part.localName).join(' ')];
+  });
+  assert.deepEqual(heading, [['b', '45720', 'lnB solidFill'], ['b', '45720', 'lnB solidFill'], ['b', '45720', 'lnB solidFill']], 'the rule runs under every column, and each cell has the room and the fill of the heading');
+  assert.deepEqual([built.sizes[0], built.bolds[0], built.fills[0], built.marks], [['1600', '1600', '1600', '1600'], ['1', '1', '1', '1'], [HEAD, HEAD, HEAD, HEAD], []]);
+
+  // What a covered cell states itself stays: its own fill, over the rule and the room of the cell that covers it.
+  const shaded = withSampleRows([
+    [head(), ruled, `<a:tc hMerge="1"><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr/></a:p></a:txBody><a:tcPr marL="9"><a:solidFill><a:srgbClr val="DCDDDE"/></a:solidFill></a:tcPr></a:tc>`, bare(' hMerge="1"')],
+    [plain(), plain(), plain(), plain()],
+  ]);
+  const third = cellsOf(rowsOf(builtFrom(shaded, ['A', 'B', 'C', 'D'], [['1', '2', '3', '4']]).tbl)[0] as Element)[2] as Element;
+  const stated = childElement(third, NS.a, 'tcPr') as Element;
+  assert.deepEqual([stated.getAttribute('marL'), stated.getAttribute('anchor'), childElements(stated).map((part) => part.localName), fillOf(third)], ['9', 'b', ['lnB', 'solidFill'], 'DCDDDE']);
+
+  // A label merged down two rows, set bold: it is bold in every row, where every second row took its neighbour's plain text.
+  const label = withSampleRows([
+    [head(), head(), head()],
+    [sampleCellXml(' rowSpan="2"', sampleRun(1500, true), ''), plain(), plain()],
+    [bare(' vMerge="1"'), plain('', 1400, 'DCDDDE'), plain('', 1400, 'DCDDDE')],
+  ]);
+  const labelled = builtFrom(label, ['A', 'B', 'C'], [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']]);
+  assert.deepEqual(labelled.bolds.slice(1).map((row) => row[0]), ['1', '1', '1']);
+  assert.deepEqual(labelled.sizes.slice(1), [['1500', '1400', '1400'], ['1500', '1400', '1400'], ['1500', '1400', '1400']]);
+
+  // A block of two columns and two rows: each of its four cells is the block's first.
+  const block = withSampleRows([
+    [head(), head(), head()],
+    [plain('', 1300), sampleCellXml(' gridSpan="2" rowSpan="2"', sampleRun(2000, false), 'FFF2CC'), bare(' rowSpan="2" hMerge="1"')],
+    [plain('', 1300), bare(' gridSpan="2" vMerge="1"'), bare(' hMerge="1" vMerge="1"')],
+  ]);
+  const blocked = builtFrom(block, ['A', 'B', 'C'], [['1', '2', '3'], ['4', '5', '6']]);
+  assert.deepEqual([blocked.sizes.slice(1), blocked.fills.slice(1), blocked.marks], [[['1300', '2000', '2000'], ['1300', '2000', '2000']], [[null, 'FFF2CC', 'FFF2CC'], [null, 'FFF2CC', 'FFF2CC']], []]);
+
+  // A block across a whole body row and the row under it: both are body rows, where the second took the white bold text of the heading.
+  const across = withSampleRows([
+    [head(), head(), head()],
+    [sampleCellXml(' gridSpan="3" rowSpan="2"', sampleRun(1500, false), 'E8F1F0'), bare(' rowSpan="2" hMerge="1"'), bare(' rowSpan="2" hMerge="1"')],
+    [bare(' gridSpan="3" vMerge="1"'), bare(' hMerge="1" vMerge="1"'), bare(' hMerge="1" vMerge="1"')],
+  ]);
+  assert.deepEqual(looksOf(builtFrom(across, ['A', 'B', 'C'], [['1', '2', '3'], ['4', '5', '6']])), [`1600 1600 1600 bold ${HEAD} ${HEAD} ${HEAD}`, '1500 1500 1500 E8F1F0 E8F1F0 E8F1F0', '1500 1500 1500 E8F1F0 E8F1F0 E8F1F0']);
+});
+
+test('a row that is one merged area is no sample of a heading or of a body row, and a heading may be two rows deep', () => {
+  const texts = { header: ['A', 'B', 'C'], rows: [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']] };
+  const white = '1400 1400 1400 - - -';
+  const grey = '1400 1400 1400 DCDDDE DCDDDE DCDDDE';
+  const heading = `1600 1600 1600 bold ${HEAD} ${HEAD} ${HEAD}`;
+  const body = [plain(), plain(), plain()];
+  const banded = [plain('', 1400, 'DCDDDE'), plain('', 1400, 'DCDDDE'), plain('', 1400, 'DCDDDE')];
+  const title = [sampleCellXml(' gridSpan="3"', sampleRun(2400, true), 'F4A259'), bare(' hMerge="1"'), bare(' hMerge="1"')];
+  const built = (rows: string[][]) => looksOf(builtFrom(withSampleRows(rows), texts.header, texts.rows));
+
+  // A title over the table: the row of column headings under it is the heading, where it was every second body row.
+  assert.deepEqual(built([title, [head(), head(), head()], body, banded]), [heading, white, grey, white]);
+  // One merged cell at the top with the body right under it is the heading itself, merged across: each
+  // column's heading has its look. The rows under it are set alike, their shading aside, so neither is a heading.
+  const across = [head(' gridSpan="3"'), bare(' hMerge="1"'), bare(' hMerge="1"')];
+  assert.deepEqual(built([across, body, banded]), [heading, white, grey, white]);
+  assert.deepEqual(built([across, body]), [heading, white, white, white]);
+  // The heading of a group of rows, right under the column headings: the rows of the body are the body.
+  assert.deepEqual(built([[head(), head(), head()], title, body, banded]), [heading, white, grey, white]);
+  // A sample that has nothing else under its heading gives that row, each cell as the cell that covers it.
+  assert.deepEqual(built([[head(), head(), head()], title]), [heading, '2400 2400 2400 bold F4A259 F4A259 F4A259', '2400 2400 2400 bold F4A259 F4A259 F4A259', '2400 2400 2400 bold F4A259 F4A259 F4A259']);
+
+  // A heading two rows deep, with a cell that reaches down from the first into the second: the second is the
+  // row of headings, one to a column, and the cell that reaches down is in it.
+  const reaching = built([
+    [sampleCellXml(' rowSpan="2"', sampleRun(1800, true), HEAD), sampleCellXml(' gridSpan="2"', sampleRun(1600, true), HEAD), bare(' hMerge="1"')],
+    [bare(' vMerge="1"'), sampleCellXml('', sampleRun(1200, true), HEAD), sampleCellXml('', sampleRun(1200, true), HEAD)],
+    body,
+    banded,
+  ]);
+  assert.deepEqual(reaching, [`1800 1200 1200 bold ${HEAD} ${HEAD} ${HEAD}`, white, grey, white]);
+  // The same with no cell that reaches down: the second row looks like the first and not like the body.
+  const alike = built([
+    [head(), sampleCellXml(' gridSpan="2"', sampleRun(1600, true), HEAD), bare(' hMerge="1"')],
+    [head(), head(), head()],
+    body,
+    banded,
+  ]);
+  assert.deepEqual(alike, [heading, white, grey, white]);
+  // A heading across two columns right over the body is one row of headings: the body starts under it.
+  const over = built([[head(), sampleCellXml(' gridSpan="2"', sampleRun(1600, true), HEAD), bare(' hMerge="1"')], body, banded]);
+  assert.deepEqual(over, [heading, white, grey, white]);
+
+  // A sample with no merged cell is read as it always was: the first row, then the next two in turn.
+  assert.deepEqual(built([[head(), head(), head()], body, banded, [plain('', 900), plain('', 900), plain('', 900)]]), [heading, white, grey, white]);
 });
 
 test('what a table cannot be built from is said with its slide and its slot', () => {

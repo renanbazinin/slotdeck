@@ -3,6 +3,167 @@
 What changed in each version, newest first, with what to do when upgrading. The version you have installed is
 in `node_modules/slotdeck/package.json`.
 
+## 0.11.0
+
+A placeholder is read where it stands, and a short deck has a frame. Both are for decks made by hand, whose
+titles and bodies are placeholders and whose logo is drawn on each slide. A template that was prepared before
+keeps its manifest as it is, and a deck that rendered before renders as it did and is checked as it was, with
+one exception that is a correction: on a template of three to five slides that draws a logo or a line of small
+print in its margins, the slides the software lays out change with the upgrade itself (see "Upgrading from
+0.10.2").
+
+### Changed
+
+- **`inspectTemplate` reads a placeholder with text where its layout puts it, and at the size it is set.** A
+  placeholder takes its place and the size of its text from its slide layout, or its master, wherever its own
+  slide states none: most titles and bodies of a deck made by hand. It was read as nothing at the corner of the
+  slide (a box with no size) with no font size, counted as 14 pt. It now has the `box` and the `fontSizes` it
+  is shown with, and `inherits: { box?: true, fontSize?: true }` says which of them came from the layout. What
+  follows, for such a shape:
+  - `studioView` gives its real `box` and `fontSize`: a studio draws it where it is.
+  - A slot made from it (`addSlot`, `draftManifest`, `prepareManifest`) has the budget of its box and its real
+    `size`, where its budget was the length of its sample text and its `size` was 14: a title of 38 characters
+    is no longer told it holds 12.
+  - Where that size is 12 pt or under, the slot is written with `scales: false`. A deck's text size is a
+    factor on the sizes that runs state: the renderer leaves a size that the slide layout sets as it is, so the
+    budget of such a slot is not cut for a deck with larger text. Before 0.11.0 such a slot had `size` 14 and
+    was not cut either. A slot that is given a `fontSize` is enlarged as it always was, and loses the mark.
+  - `setSlot` with a `box` or a `fontSize` counts the new budget from the place and the size it has.
+  - `setSlot` refuses a `fontSize` on a text whose runs state no properties of their own, as a file not
+    written by PowerPoint can have them: the renderer writes a size in those properties, so the text keeps the
+    size of its layout whatever the slot says. Before, the size was taken, changed nothing on the slide, and a
+    budget was counted at it. A slot stored with such a size keeps it; `recountBudgets` counts it at the size
+    its text is shown at.
+  - A draft is told where it stands and how large its text is.
+
+  `inspectTemplate(pkg, { inherited: false })` reads a file as before. A shape that states its own place and
+  size is read as it always was, and so is a placeholder that is empty: it shows nothing on the slide.
+- **A deck of three to five slides has a frame.** In a deck under six slides nothing but page numbers and
+  footers was taken for the frame, and what a person drew on each slide was content. On a deck of placeholders
+  with a logo in the corner of each slide, the logo was the one shape with a place of its own, and the slides
+  the software lays out were set in the strip it stands in, a tenth of the slide wide; a line of small text at
+  the foot of each slide was taken for the deck's running text. Such a deck is now held to a stricter rule than
+  a longer one: a shape
+  or a picture is part of the frame where it sits in the same place **in the margins** (the band of the header
+  or the footer, or a side margin) on every slide but two, and on two at least. A text is one of the deck's own
+  (a deck field) where it is the small print of that many slides: it stands in the margins, wherever in them,
+  set smaller than its slide's title (than its slide's largest text, on a slide with no title): a line at the
+  foot, a label over the title. Never a title, though every title show the same sample and though a slide set
+  a figure larger than its title. This is asked of each shape, not of the words: a cover whose title reads
+  what the foot line of the other slides reads keeps its title, and a copy of the foot line on a slide that
+  shows nothing else is still the deck's, where it stands in the others' place. What
+  repeats in the middle of such a deck is content, as before, and a deck of one or two slides has no frame. In
+  `styleManifest`, in a draft (`draftManifest`, `prepareManifest`), in `studioView` (`frame`) and on the slides
+  the software lays out, whose room is then where the deck's own content stands and ends over a line at its
+  foot. For a deck of six slides or more the rule is what it was. One thing it is asked of is not: a body
+  placeholder that takes its place from its layout was read at the corner of the slide, which counts as the
+  header band, so a sample that such bodies repeat ("Add your text here") was offered to a draft as a deck
+  field. It is read where it stands now, in the content, and a draft makes it a text of each slide.
+
+### Added
+
+- **`recountBudgets`, an operation of `changeManifest`.** A manifest stored before 0.11.0 keeps the budgets it
+  has: nothing counts one again unasked. `{ op: 'recountBudgets' }` does, for the text slots that still show
+  the reading before 0.11.0: a slot on a placeholder that takes the size of its text from its slide layout and
+  has another `size` than that text (the 14 it was read at), and a slot on a placeholder that takes its place
+  from there and has the length of its sample for a budget. Each gets the `maxChars` and the `size` a slot made
+  from its shape today gets, in the area and at the font size the slot states where it states them.
+  - A slot of a row is counted in every item, and all get the least any of them holds.
+  - A template loaded with its fonts is measured, as `measuredBudgets` measures it: a budget that a studio set
+    from a measurement is what it was. Without fonts the budget is the estimate `addSlot` makes.
+  - A budget can come down. A placeholder that a person moved was counted in its box at 14 pt, several times
+    what the box holds at the size its text has; a stored deck written to that budget is told so from then on.
+  - The answer says which slots, from what to what. `pattern` counts one layout and `slot` one slot of it.
+  - Left as they are: a slot made or set since 0.11.0, a slot whose shape states its own place and size, a
+    deck field, a slot that keeps or drops its shape, and the budget of a big number (its `size` is still set,
+    and the answer says the budget was kept). A title is never taken for a big number.
+  - With nothing to count the change is rejected, and the rejection says why.
+
+  See [template-studio.md](template-studio.md).
+- **`ShapeInfo.inherits` and `InspectOptions`.**
+
+### Fixed
+
+Two things that 0.10.2 began to render, and rendered wrong for some files.
+
+- **A table built from a sample with merged cells is the table the sample shows.** 0.10.2 reads such a sample
+  where 0.10.1 refused it, and built these wrong:
+  - A cell that a merged area covers is now built as the cell that covers it. PowerPoint draws a merged area by
+    its first cell and often writes the cells it covers with no properties at all, so a heading across three
+    columns had its rule under the first only, and white heading text on cells with no fill. Each such cell now
+    has the borders, the fill, the room and the anchor of the cell that covers it, under whatever it states
+    itself, and that cell's text style.
+  - The cell that covers it is found along its row and then up, where the nearest cell with a text was taken.
+    A label merged down two rows was bold in every second row of a deck's table; a block across a whole body
+    row gave every second row the white bold text of the heading.
+  - A row that is one merged cell among the rows of the body (the heading of a group of rows) is no sample of a
+    body row, and is passed over. It was one of the two rows a table's body copies in turn.
+  - One merged cell at the top is the heading itself, merged across, unless the row under it is a row of
+    headings (its text is set otherwise than the text of the row after it). Then it is a title over the table,
+    and the row of headings is the heading: it was every second body row.
+  - A heading two rows deep gives its last row, whose cells are one to a column: where a cell of the first
+    reaches down into the second, or the first has a cell over several columns and the second looks like it
+    and not like the row after.
+
+  A sample with no merged cell is read as it always was, and a deck's table still has none merged.
+- **A box on a placeholder that its layout turns keeps it turned.** 0.10.2 gives a placeholder that states no
+  place a place of its own at a slot's `box`. PowerPoint takes a place whole, so a caption that its slide
+  layout sets on its side lay flat, also at the very box its layout gives it. The place that is made now states
+  the rotation and the flips of the place the shape took from its layout, or from its master.
+
+### Upgrading from 0.10.2
+
+- **Nothing has to change.** No stored manifest and no stored deck is changed by the upgrade, and a deck
+  renders as it did, but for the short templates below.
+- **A manifest of a template whose text is in placeholders, stored before 0.11.0:** offer its keeper
+  `recountBudgets`, once. Its slots then hold what their boxes hold: most budgets grow, and that of a
+  placeholder a person moved comes down, so a stored deck whose text was already longer than its box is told
+  so from then on. The slides the software lays out read the `size` of a template's title: with 14 where the
+  title is 44 pt they were set well under the template's sizes, and they are set from the title's real size
+  once it is counted again. A deck rendered again after that shows it; before that, such slides are as they
+  were.
+- **A studio that drew such shapes at the corner, or hid them,** can take that out: see
+  [prompts/upgrade-0.11.0.md](prompts/upgrade-0.11.0.md), a prompt for the app's coding agent.
+- **A template of three to five slides changes with the upgrade itself** where it draws a logo, or a line of
+  small print, in the margins of its slides. The frame is read from the file when a deck is rendered, not from
+  the manifest, so this holds for a stored manifest and a stored deck as they are:
+  - The slides the software lays out keep the logo and take the room of the deck's own content. They were set
+    in the strip the logo stands in, in small type, without it.
+  - A layout composed on such a template (`composePattern`, `designKit`) gets the wider grid.
+  - `validateDeck` and what a planner is told about those slides follow the new room.
+  - A variant (`derivePattern`, `patternVariants`) leaves the logo and the line where they are.
+
+  A slide that fills one of the template's own layouts is the same slide. What was rendered before was the
+  error this release corrects, so no setting keeps it. Prepared again, such a template keeps the logo and the
+  line at the foot as its frame, where they were slots to fill.
+- **A template of six slides or more whose bodies are placeholders that repeat one sample, prepared again:**
+  `prepareManifest` turns the deck field that a draft on 0.10.2 made of that sample into a text of each slide
+  that may be left out, and says so, as it has done for a sample under the titles since 0.5.1. A stored deck
+  that gave the text through `fields` alone no longer shows it, and with the strict layout it is refused
+  (`leaving this slot empty needs layout: 'adaptive'`): give each of its slides the text, or keep the stored
+  manifest, which renders as it did.
+- **Code that calls `inspectTemplate` and counted on a box without a size** to find such placeholders reads
+  `shape.inherits?.box` now, or passes `{ inherited: false }`.
+- **Code that hands the result of `inspectTemplate` to `designKit`** needs no change: the kit is the same with
+  it and without it, whichever way the file was read.
+- **A template whose sample table has merged cells, or with a `box` on a placeholder that its layout turns:**
+  a deck rendered on 0.10.2 renders differently, as under "Fixed". 0.10.1 refused both, so nothing that
+  rendered before 0.10.2 changes.
+
+### Known
+
+- A layout variant (`derivePattern`: the mirror image, the text-only version) still moves no shape that takes
+  its place from its slide layout, and is worked out on the file as its slides state it, as before. (On a
+  template of three to five slides it now leaves the logo and the line at the foot where they are: see
+  above.) The render can place such a shape from 0.10.2.
+- The check of a deck (`validateDeck`) reads a template as before: on a slot of such a placeholder it still
+  does not say that a single word is wider than its line.
+- A text box that states no size of its own is still counted at 14 pt in a draft. Only placeholders are read
+  from their layout.
+- On a deck of placeholders, a picture that is no part of the frame (one in the middle of every content slide,
+  or a logo on too few slides to go by) still narrows the room of the slides the software lays out to where it
+  stands, where most slides of the deck show it. As before.
+
 ## 0.10.2
 
 Two things that failed when a deck was rendered, with errors that did not say where. No part of a manifest or
@@ -18,13 +179,14 @@ a deck changes, and a deck that rendered before renders as it did.
   covers states no text style of its own, so it takes its text from the nearest cell of its row that does (the
   one that covers it, where it is merged along the row), and from the cell above it where its whole row is
   covered. Nothing has to be unmerged in the template. Free slides still draw a table of their own on a template
-  whose only sample table has merged cells, as they did.
+  whose only sample table has merged cells, as they did. (Several such samples were built wrong by these rules:
+  0.11.0 sets them right, see "Fixed" there.)
 - **A `box` on a placeholder that states no place of its own.** A placeholder takes its place from its slide
   layout, and most titles of real templates are such placeholders. `changeManifest` (`setSlot` with a `box`)
   and a manifest written by hand could give one a `box`, and the render then failed with `a box can only be set
   for a shape that is not inside a group`, of a shape that was in no group. Such a shape is now given a place of
   its own at the box, as PowerPoint gives it one when a person moves it: it stays the placeholder it was, with
-  its typeface, size and bullets from its layout. A shape inside a group is refused as before, and so is a
+  its typeface, size and bullets from its layout. (From 0.11.0 it is turned as its layout turns it, too.) A shape inside a group is refused as before, and so is a
   group that states no place (its children are placed by it).
 - **What a table or a box cannot be made of names its slide and its slot.** `slide 3 / table: table slots must
   point at a table`, where the message stood alone before. The messages themselves are the same.

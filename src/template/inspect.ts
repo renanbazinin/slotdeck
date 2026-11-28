@@ -3,6 +3,7 @@ import type { PptxPackage } from '../pptx/package.ts';
 import { readPresentation } from '../pptx/presentation.ts';
 import { NS, childElement, childElements, descendants, parseXml, path, rootElement } from '../pptx/xml.ts';
 import type { Element } from '../pptx/xml.ts';
+import { TextStyles } from '../text/styles.ts';
 import { readImageInfo } from '../util/image.ts';
 
 export type ShapeKind = 'text' | 'picture' | 'shape' | 'line' | 'group' | 'table' | 'other';
@@ -38,6 +39,25 @@ export interface ShapeInfo {
   };
   /** Size of a table, with the header row counted. */
   table?: { columns: number; rows: number };
+  /**
+   * What a placeholder with text takes from its slide layout, or its master, because its own slide
+   * states none: its place (`box` is then where the layout puts it) and the size of its text
+   * (`fontSizes` is then the one size it is set at, to half a point). Most titles and bodies of a
+   * deck made by hand are such placeholders. Left out for a shape that states both itself. From
+   * 0.11.0; before, such a shape was read with no size at the corner of the slide, and its text
+   * with no size.
+   */
+  inherits?: { box?: true; fontSize?: true };
+}
+
+/** How a template is read. */
+export interface InspectOptions {
+  /**
+   * `false` reads every shape by what its own slide states alone, as before 0.11.0: a placeholder
+   * that takes its place from its layout has a box with no size at the corner, and no font size.
+   * The kit of the slides the software lays out reads a template so, and finds such places itself.
+   */
+  inherited?: boolean;
 }
 
 export interface SlideInfo {
@@ -66,9 +86,69 @@ interface Transform {
 
 const IDENTITY: Transform = { sx: 1, sy: 1, tx: 0, ty: 0 };
 
-/** Lists every shape on every slide: the raw material for writing a template manifest. */
-export function inspectTemplate(pkg: PptxPackage): TemplateInfo {
+/** What a shape that inherits was read as from its own slide alone: its box and its font sizes. */
+const stated = new WeakMap<ShapeInfo, Pick<ShapeInfo, 'box' | 'fontSizes'>>();
+
+/**
+ * A template as its slides alone state it (see {@link InspectOptions.inherited}), from one read
+ * with what its placeholders inherit. For the software's own steps that were made for slides read
+ * so: they find the place of such a placeholder themselves, or leave it where it is. A working
+ * part of the package: it is not exported.
+ */
+export function asStated(info: TemplateInfo): TemplateInfo {
+  if (!info.slides.some((slide) => slide.shapes.some((shape) => shape.inherits !== undefined))) return info;
+  return {
+    ...info,
+    slides: info.slides.map((slide) => ({
+      ...slide,
+      shapes: slide.shapes.map((shape) => {
+        if (shape.inherits === undefined) return shape;
+        const { inherits, ...rest } = shape;
+        const was = stated.get(shape);
+        const fontSizes = was ? was.fontSizes : inherits.fontSize ? [] : shape.fontSizes;
+        return { ...rest, box: was?.box ?? (inherits.box ? { x: 0, y: 0, w: 0, h: 0 } : shape.box), ...(fontSizes === undefined ? {} : { fontSizes }) };
+      }),
+    })),
+  };
+}
+
+/**
+ * Lists every shape on every slide: the raw material for writing a template manifest. A
+ * placeholder with text is read where it stands and at the size it is set, also where its slide
+ * leaves both to its layout (see {@link ShapeInfo.inherits}).
+ */
+export function inspectTemplate(pkg: PptxPackage, options: InspectOptions = {}): TemplateInfo {
   const pres = readPresentation(pkg);
+  // What a layout and a master give a placeholder is read only for a template that has such a placeholder.
+  let styles: TextStyles | undefined;
+  const round = (value: number) => Math.round(value * 10000) / 10000;
+  const inherit = (slide: number, shape: ShapeInfo): void => {
+    if (options.inherited === false || shape.kind !== 'text' || shape.placeholder === undefined) return;
+    const placed = shape.box.w > 0 || shape.box.h > 0;
+    const sized = (shape.fontSizes?.length ?? 0) > 0;
+    if (placed && sized) return;
+    styles ??= new TextStyles(pkg);
+    const was: Pick<ShapeInfo, 'box' | 'fontSizes'> = { box: shape.box, fontSizes: shape.fontSizes };
+    const inherits: NonNullable<ShapeInfo['inherits']> = {};
+    if (!placed) {
+      const from = styles.inheritedBox(slide, shape.id);
+      if (from && from.cx > 0 && from.cy > 0) {
+        shape.box = { x: round(from.x / pres.slideWidth), y: round(from.y / pres.slideHeight), w: round(from.cx / pres.slideWidth), h: round(from.cy / pres.slideHeight) };
+        inherits.box = true;
+      }
+    }
+    if (!sized) {
+      const size = styles.frame(slide, shape.id)?.paragraphs[0]?.run.size;
+      if (size !== undefined) {
+        shape.fontSizes = [Math.round(size * 2) / 2];
+        inherits.fontSize = true;
+      }
+    }
+    if (inherits.box || inherits.fontSize) {
+      shape.inherits = inherits;
+      stated.set(shape, was);
+    }
+  };
   const slides = pres.slides.map((ref, index): SlideInfo => {
     const rels = readRels(pkg, ref.part);
     const targets = new Map(rels.map((rel) => [rel.id, resolveTarget(ref.part, rel.target)]));
@@ -172,6 +252,7 @@ export function inspectTemplate(pkg: PptxPackage): TemplateInfo {
       }
     }
 
+    for (const shape of shapes) inherit(index + 1, shape);
     return {
       number: index + 1,
       part: ref.part,

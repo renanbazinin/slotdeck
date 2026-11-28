@@ -158,6 +158,22 @@ export function adjustText(shape: Element, change: { scale?: number; size?: numb
 }
 
 /**
+ * Whether a size set on a shape's text reaches any of it. {@link adjustText} writes a size in the
+ * properties a run states, and a filled paragraph keeps the run of its template paragraph (the
+ * first, or the last for `styleRun: 'last'`; the end-of-paragraph properties where it has no run).
+ * A text whose runs state no properties at all, as a file not written by PowerPoint can have them,
+ * keeps the size its layout gives it whatever a slot says.
+ */
+export function takesSize(shape: Element, styleRun: 'first' | 'last' = 'first'): boolean {
+  const body = childElement(shape, NS.p, 'txBody');
+  return (body ? childElements(body, NS.a, 'p') : []).some((paragraph) => {
+    const runs = childElements(paragraph, NS.a, 'r');
+    const run = styleRun === 'last' ? runs[runs.length - 1] : runs[0];
+    return run ? !!childElement(run, NS.a, 'rPr') : !!childElement(paragraph, NS.a, 'endParaRPr');
+  });
+}
+
+/**
  * Sets the font size of each paragraph of a filled shape outright, in points: `sizes[n]` for
  * paragraph n, the last one for any paragraph beyond it. Unlike {@link adjustText} it also sizes
  * runs that state no size of their own, so text that inherits its size can be set smaller.

@@ -117,9 +117,9 @@ slots themselves:
 | `maxParagraphs` | integer | Soft limit on the number of paragraphs. When it is more than 1, the planner asks the model for a list of paragraphs. A writer may be told fewer, as for `maxChars`. |
 | `deckField` | string | Take the value from `deck.fields[deckField]` when the slide does not set it. |
 | `size` | number | Font size of the slot's text on the template slide, in points. Informational: it decides whether a deck's `textScale` applies (see `scales`). |
-| `scales` | boolean | Whether a deck's `textScale` applies to this slot. Default: yes for text of 12 pt and under that is not a deck field. |
-| `fontSize` | number | Sets the font size outright, in points. For a derived pattern that uses the shape differently. |
-| `box` | `{ x, y, w, h }` | Moves and resizes the text box, as fractions of the slide (0 to 1). Only for a shape that is not inside a group. A placeholder that takes its place from its slide layout is given a place of its own (from 0.10.2). |
+| `scales` | boolean | Whether a deck's `textScale` applies to this slot. Default: yes for text of 12 pt and under that is not a deck field. A slot made from a text of 12 pt and under whose size its slide layout sets is written with `false` (from 0.11.0): a deck's text size is a factor on the sizes runs state, and the renderer leaves such a text as it is. |
+| `fontSize` | number | Sets the font size outright, in points. For a derived pattern that uses the shape differently. Written in the properties the text's runs state: `setSlot` refuses it on a text whose runs state none (from 0.11.0), which keeps the size of its layout. |
+| `box` | `{ x, y, w, h }` | Moves and resizes the text box, as fractions of the slide (0 to 1). Only for a shape that is not inside a group. A placeholder that takes its place from its slide layout is given a place of its own (from 0.10.2), turned as its layout turns it (from 0.11.0): the box is the frame the shape has before it is turned, as for any turned shape. |
 | `paragraphGap` | number | Space after each paragraph, in points. |
 | `alignOnDirectionChange` | `"flip"` or `"keep"` | Overrides the manifest's setting for this slot. |
 | `styleRun` | `"first"` or `"last"` | Which run of the template paragraph supplies the formatting, when the template paragraph mixes styles (a bold label followed by plain text). Default `first`. |

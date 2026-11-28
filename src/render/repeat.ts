@@ -58,8 +58,13 @@ function moveBy(shape: Element, dx: number, dy: number): void {
  * from its slide layout, and one that is put somewhere else states its own from then on, as it
  * does when a person moves it in PowerPoint. `undefined` for a shape that has nowhere to state one
  * (a group without a place: its children are placed by it).
+ *
+ * PowerPoint takes a place whole: once the slide states one, nothing of the layout's is read, its
+ * rotation and its flips neither. `turn` gives those of the place the shape took until now (see
+ * `TextStyles.inheritedTurn`), and the place that is made states them, so that a caption its layout
+ * sets on its side stays on its side. It is asked only where a place is made.
  */
-function ownPlace(shape: Element): { off: Element; ext: Element } | undefined {
+function ownPlace(shape: Element, turn?: () => Record<string, string> | undefined): { off: Element; ext: Element } | undefined {
   const doc = shape.ownerDocument;
   // A shape or a picture states its place among its properties; a group and a frame state theirs elsewhere, and always do.
   const props = childElement(shape, NS.p, 'spPr');
@@ -70,8 +75,10 @@ function ownPlace(shape: Element): { off: Element; ext: Element } | undefined {
   };
   const makes = doc !== null && doc !== undefined && props !== undefined;
   // The place comes first among the properties of a shape, and where it starts before how large it is.
-  const xfrm = shapeTransform(shape) ?? (makes ? made(props, 'xfrm', props.firstChild as Element | null) : undefined);
+  const stated = shapeTransform(shape);
+  const xfrm = stated ?? (makes ? made(props, 'xfrm', props.firstChild as Element | null) : undefined);
   if (!xfrm) return undefined;
+  if (!stated) for (const [name, value] of Object.entries(turn?.() ?? {})) xfrm.setAttribute(name, value);
   const off = childElement(xfrm, NS.a, 'off') ?? (makes ? made(xfrm, 'off', xfrm.firstChild as Element | null) : undefined);
   const ext = childElement(xfrm, NS.a, 'ext') ?? (makes && off ? made(xfrm, 'ext', off.nextSibling as Element | null) : undefined);
   return off && ext ? { off, ext } : undefined;
@@ -80,12 +87,14 @@ function ownPlace(shape: Element): { off: Element; ext: Element } | undefined {
 /**
  * Places a shape that is not inside a group at a given area of the slide. Sizes are in EMU. A
  * shape that takes its place from its slide layout (a placeholder that states none) is given a
- * place of its own (from 0.10.2; before, it was refused as if it were inside a group).
+ * place of its own (from 0.10.2; before, it was refused as if it were inside a group), turned as
+ * its layout turns it (`turn`, see {@link ownPlace}). The box is the frame the shape has before it
+ * is turned, as the box of any turned shape is.
  */
-export function placeShape(shape: Element, box: SlideBox, slideWidth: number, slideHeight: number): void {
+export function placeShape(shape: Element, box: SlideBox, slideWidth: number, slideHeight: number, turn?: () => Record<string, string> | undefined): void {
   const parent = shape.parentNode as Element | null;
   if (!parent || parent.localName !== 'spTree') throw new Error('a box can only be set for a shape that is not inside a group');
-  const place = ownPlace(shape);
+  const place = ownPlace(shape, turn);
   if (!place) throw new Error('a box can only be set for a shape that can state a place of its own: this one has none and nowhere to state one');
   const { off, ext } = place;
   off.setAttribute('x', String(Math.round(box.x * slideWidth)));
@@ -99,7 +108,7 @@ export function placeShape(shape: Element, box: SlideBox, slideWidth: number, sl
  * shape's own size, only its position is set, so that nothing inside a group is rescaled by the
  * rounding of the box.
  */
-export function moveShape(shape: Element, box: SlideBox, slideWidth: number, slideHeight: number): void {
+export function moveShape(shape: Element, box: SlideBox, slideWidth: number, slideHeight: number, turn?: () => Record<string, string> | undefined): void {
   const xfrm = shapeTransform(shape);
   const off = xfrm && childElement(xfrm, NS.a, 'off');
   const ext = xfrm && childElement(xfrm, NS.a, 'ext');
@@ -109,7 +118,7 @@ export function moveShape(shape: Element, box: SlideBox, slideWidth: number, sli
     off.setAttribute('y', String(Math.round(box.y * slideHeight)));
     return;
   }
-  placeShape(shape, box, slideWidth, slideHeight);
+  placeShape(shape, box, slideWidth, slideHeight, turn);
 }
 
 /** Outlines that stay what they are when only their width changes: rectangles, with or without rounded or cut corners. */
