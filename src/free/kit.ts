@@ -208,7 +208,20 @@ interface Scan {
   chart?: FreeKit['chart'];
 }
 
+/**
+ * How many scans of one package are kept, the ones asked for last. A scan holds the slides of the
+ * template as they were parsed, tens of megabytes on a large template, and every set of patterns
+ * has its own. A step that tries many manifests on one open package (`prepareManifest`, a studio
+ * that edits a template) would keep them all: before 0.11.1 nothing was let go until the package
+ * was. Four are enough for what asks again: a change is checked on the manifest before it and on
+ * the one after it, and what follows starts from one of the two.
+ */
+export const SCANS_KEPT = 4;
+
 const scans = new WeakMap<PptxPackage, Map<string, Scan>>();
+
+/** How many scans are kept for a package now: for the tests. */
+export const scansKept = (pkg: PptxPackage): number => scans.get(pkg)?.size ?? 0;
 
 const runColor = (shape: Element, scheme: Scheme): string => {
   // The colour of its runs; of a placeholder that states what it inherits, else the colour its first level gives them.
@@ -231,7 +244,12 @@ function scan(template: Template): Scan {
   let cache = scans.get(pkg);
   if (!cache) scans.set(pkg, (cache = new Map()));
   const known = cache.get(key);
-  if (known) return known;
+  if (known) {
+    // Asked for again: it is the last to be let go.
+    cache.delete(key);
+    cache.set(key, known);
+    return known;
+  }
 
   // Read as its slides state it: the scan finds the place of a placeholder that states none itself (`placeOf`).
   const info = inspectTemplate(pkg, { inherited: false });
@@ -466,6 +484,11 @@ function scan(template: Template): Scan {
   const picture = [...pictures.values()].sort((a, b) => b.uses - a.uses || a.slide - b.slide)[0];
   if (picture) result.picture = { slide: picture.slide, shapeId: picture.shapeId };
   cache.set(key, result);
+  // The scan that was asked for longest ago goes first: a map gives its keys in the order they were set.
+  for (const oldest of cache.keys()) {
+    if (cache.size <= SCANS_KEPT) break;
+    cache.delete(oldest);
+  }
   return result;
 }
 

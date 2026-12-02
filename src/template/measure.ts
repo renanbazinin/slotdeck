@@ -1,6 +1,7 @@
 // What code can work out about a template's shapes without a model: which belong to the frame,
 // how much text a box holds, what a shape could be used for. Shared by the drafter, the manual
 // changes and the studio view, so a slot made by hand gets the same limits as a drafted one.
+import { pictureOf } from './inspect.ts';
 import type { Box, ShapeInfo, SlideInfo, TemplateInfo } from './inspect.ts';
 import type { SlotDef } from './manifest.ts';
 
@@ -206,6 +207,8 @@ export interface FrameFacts {
 }
 
 const isTitlePlaceholder = (shape: ShapeInfo) => shape.placeholder === 'title' || shape.placeholder === 'ctrTitle';
+/** How far apart two shapes of a short deck may stand and be in the same place: half a hundredth of the slide, each way. */
+const HAIR = 0.005;
 
 /**
  * The title among the texts of a slide, as `styleManifest` reads one: a title placeholder, or
@@ -227,7 +230,10 @@ function titleAmong(shown: ShapeInfo[], sizeOf: (shape: ShapeInfo) => number): S
  * A deck of three to five slides gives less evidence, and is held to more (from 0.11.0): a shape
  * or a picture is part of the frame where it sits in the same place **in the margins** (the band
  * of the header or the footer, or a side margin) on every slide but two, and on two at least: the
- * logo in the corner of every content slide, whatever the cover shows.
+ * logo in the corner of every content slide, whatever the cover shows. The same place is the same
+ * to a hair there (from 0.11.1): within half a hundredth of the slide each way, and of a picture,
+ * the same bytes whichever part of the file holds them. One slide of five decides, so a logo that
+ * a person put a pixel off on one slide, or pasted onto each slide anew, is one logo.
  *
  * A text is one of such a deck's own where it is the small print of that many slides: it stands in
  * the margins, wherever in them, set smaller than its slide's title (than its slide's largest
@@ -250,6 +256,8 @@ export function frameFacts(info: TemplateInfo): FrameFacts {
   const at = (slide: number, shape: ShapeInfo) => `${slide}|${shape.id}`;
   const spotOf = (shape: ShapeInfo) => `${pct(shape.box.x)}|${pct(shape.box.y)}|${pct(shape.box.w)}|${pct(shape.box.h)}`;
   const places = new Map<string, number>();
+  /** In a short deck: what stands in the margins and is no text, with its slide. */
+  const margins: Array<{ slide: number; shape: ShapeInfo }> = [];
   const texts = new Map<string, number>();
   const framed = new Map<string, number>();
   /** In a short deck: the shapes that are small print on their slide, and where each text is small print. */
@@ -257,6 +265,7 @@ export function frameFacts(info: TemplateInfo): FrameFacts {
   const spots = new Map<string, Set<string>>();
   for (const slide of info.slides) {
     for (const key of new Set(slide.shapes.filter((shape) => shape.kind !== 'text' && (!short || inMargin(shape))).map(placeOf))) places.set(key, (places.get(key) ?? 0) + 1);
+    if (short) for (const shape of slide.shapes) if (shape.kind !== 'text' && inMargin(shape)) margins.push({ slide: slide.number, shape });
     const shown = slide.shapes.filter((shape) => shape.kind === 'text' && !isFramePlaceholder(shape));
     for (const text of new Set(shown.map(shapeText))) {
       if (text) texts.set(text, (texts.get(text) ?? 0) + 1);
@@ -291,10 +300,18 @@ export function frameFacts(info: TemplateInfo): FrameFacts {
     }
   }
   const shows = (list: string[], slide: number, shape: ShapeInfo) => shape.kind === 'text' && (short ? own.has(at(slide, shape)) : list.includes(shapeText(shape)));
+  // In a short deck "the same place" is the same to a hair (from 0.11.1): a logo put on each slide
+  // by hand may stand a pixel off on one of them, and a file may keep its picture as a part of its
+  // own on every slide. With five slides that one slide decides whether the deck has a frame. What
+  // stood in the same whole percents, as before, is in the same place as well.
+  const near = (a: ShapeInfo, b: ShapeInfo) =>
+    a.kind === b.kind && pictureOf(a) === pictureOf(b) && (spotOf(a) === spotOf(b) || (['x', 'y', 'w', 'h'] as const).every((side) => Math.abs(a.box[side] - b.box[side]) <= HAIR));
+  const slidesWith = (shape: ShapeInfo) => new Set(margins.filter((entry) => near(entry.shape, shape)).map((entry) => entry.slide)).size;
+  const repeated = (shape: ShapeInfo) => (short ? slidesWith(shape) : (places.get(placeOf(shape)) ?? 0)) >= often;
   return {
     often,
     short,
-    isFrame: (shape) => isFramePlaceholder(shape) || (shape.kind !== 'text' && (places.get(placeOf(shape)) ?? 0) >= often),
+    isFrame: (shape) => isFramePlaceholder(shape) || (shape.kind !== 'text' && repeated(shape)),
     repeatedTexts,
     fieldTexts,
     texts: [...texts.keys()],

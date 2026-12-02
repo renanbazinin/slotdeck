@@ -144,7 +144,13 @@ export class DesignError extends Error {
 // The kit
 
 const EMU_PER_INCH = 914400;
-/** The composer reads a template as its slides state it, as the kit of free slides does: it finds the place of a placeholder that states none itself. */
+/**
+ * The composer reads a template as its slides state it, as the kit of free slides does. Where it
+ * needs to know where the content of a slide of placeholders stands, it asks the slide layout
+ * itself (`placed` in {@link contentArea}). It asks nothing more of the layout: the title of such
+ * a slide has no box in this reading, so every title counts as standing in one place, the slide
+ * with the fewest shapes is the base (often the cover), and a design cannot keep the title.
+ */
 const AS_STATED = { inherited: false } as const;
 const round = (value: number) => Math.round(value * 10000) / 10000;
 const right = (box: Box) => box.x + box.w;
@@ -261,20 +267,34 @@ function contentArea(manifest: TemplateManifest, info: TemplateInfo, frame: Fram
   const rights: number[] = [];
   const used = new Set(manifest.patterns.map((pattern) => pattern.sourceSlide));
   const within = (box: Box) => box.w > 0 && box.w < 0.9 && box.x > 0.005 && right(box) < 0.995;
-  // A text of a short deck's own (a line at its foot, from 0.11.0) is no content: where it stands says nothing of where content does.
-  const own = (number: number, shape: ShapeInfo) => frame.short && frame.isField(number, shape);
+  // A text of the deck's own (a line at its foot) is no content: where it stands says nothing of
+  // where content does. In a deck of three to five slides it is left out (from 0.11.0).
+  const own = (number: number, shape: ShapeInfo) => frame.isField(number, shape);
   for (const number of used) {
     const all = (info.slides[number - 1]?.shapes ?? []).filter((shape) => shape.kind !== 'group' && !isFramePlaceholder(shape));
-    let boxes = all.filter((shape) => !frame.isFrame(shape) && !own(number, shape)).map((shape) => shape.box).filter(within);
+    const stated = all.filter((shape) => !frame.isFrame(shape));
+    const content = stated.filter((shape) => !own(number, shape));
+    let boxes = (frame.short ? content : stated).map((shape) => shape.box).filter(within);
     // A slide whose every text is a placeholder that takes its place from the slide layout states
     // no box at all (from 0.10.1): its content stands where the layout, or the master, puts its
     // body. Such a body often spans nine tenths of the slide, which is its content area and no
     // band across the page. A title slide says nothing of where content stands.
-    if (boxes.length === 0 && placed && !all.some((shape) => shape.placeholder === 'ctrTitle')) {
-      boxes = all
-        .filter((shape) => shape.kind === 'text' && shape.placeholder !== undefined && shape.placeholder !== 'title' && !(shape.box.w > 0 || shape.box.h > 0))
-        .map((shape) => placed(number, shape))
-        .filter((box) => box.w > 0 && box.w < 0.98 && box.x > 0.005 && right(box) < 0.995);
+    const held = (): Box[] =>
+      placed && !all.some((shape) => shape.placeholder === 'ctrTitle')
+        ? all
+            .filter((shape) => shape.kind === 'text' && shape.placeholder !== undefined && shape.placeholder !== 'title' && !(shape.box.w > 0 || shape.box.h > 0))
+            .map((shape) => placed(number, shape))
+            .filter((box) => box.w > 0 && box.w < 0.98 && box.x > 0.005 && right(box) < 0.995)
+        : [];
+    if (boxes.length === 0) boxes = held();
+    // In a deck of six slides or more a text of the deck's own counts with the content, as it always
+    // did, with one exception (from 0.11.1): a slide of such placeholders on which nothing but the
+    // deck's own texts states a place. There the line at the foot was all that was read, and the
+    // room of every composed or free slide became the strip it stands in. Its content stands where
+    // its layout puts it, as on the same slide without the line.
+    else if (!frame.short && content.map((shape) => shape.box).filter(within).length === 0) {
+      const inherited = held();
+      if (inherited.length > 0) boxes = inherited;
     }
     if (boxes.length === 0) continue;
     lefts.push(Math.min(...boxes.map((box) => box.x)));

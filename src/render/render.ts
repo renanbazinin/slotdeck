@@ -40,7 +40,7 @@ import { setPicture } from './picture.ts';
 import type { PictureFill } from './picture.ts';
 import { fitTable, numberAligns, setTable, tableArea } from './table.ts';
 import { applyRepeat, moveShape, placeShape, rowTextIds } from './repeat.ts';
-import { dropLeftovers, keptUnnamed } from './leftovers.ts';
+import { dropLeftovers, keptUnnamed, slideOwnParts } from './leftovers.ts';
 import type { FontMetrics } from '../text/fonts.ts';
 import { measurerFor } from '../text/measure.ts';
 import { lineRoomOf } from '../text/wide.ts';
@@ -239,6 +239,9 @@ ${colors?.key}` : assetId;
   /** Where each picture of the deck stands, by slide and shape: what a deck kept in its file names its pictures by. */
   const placed: Array<{ asset: string; slide: number; shape: string; recolored: boolean }> = [];
 
+  /** A chart or a diagram of the template that a second slide of the deck would share with the first: that slide gets its own. */
+  const ownPart = slideOwnParts(out, types);
+
   const newSlideParts: string[] = [];
   deck.slides.forEach((slide, index) => {
     const number = index + 1;
@@ -338,7 +341,19 @@ ${colors?.key}` : assetId;
             cy: slot.box.h * pres.slideHeight,
           };
         }
-        setPicture(shape, fill);
+        // A picture placeholder that leaves its place to its slide layout (the pictures of a photo
+        // album made in PowerPoint) has no frame of its own to cut the new picture to. It states the
+        // place it takes, turned as its layout turns it, as it does once a person moves it. From
+        // 0.11.1; before, such a slot passed every check and could not be rendered.
+        const stated = path(shape, [NS.p, 'spPr'], [NS.a, 'xfrm']);
+        if (shape.localName === 'pic' && !(stated && childElement(stated, NS.a, 'off') && childElement(stated, NS.a, 'ext'))) {
+          const from = slot.box ? undefined : (textStyles ??= new TextStyles(source)).inheritedBox(pattern.sourceSlide, slot.shapeId);
+          const taken = from && from.cx > 0 && from.cy > 0 ? { x: from.x / pres.slideWidth, y: from.y / pres.slideHeight, w: from.cx / pres.slideWidth, h: from.cy / pres.slideHeight } : undefined;
+          const box = slot.box ?? taken;
+          if (box) inSlot(number, slot.name, () => placeShape(shape, box, pres.slideWidth, pres.slideHeight, turnOf(pattern, slot)));
+        }
+        // What a picture cannot be made of names its slide and its slot, as a text's box does.
+        inSlot(number, slot.name, () => setPicture(shape, fill));
         // A pictogram in other colours is not the picture the deck names; it stands in for it where nothing else does.
         placed.push({ asset: action.image.asset, slide: number, shape: slot.shapeId, recolored: media.get(action.image.asset) !== image });
       } else if (action.type === 'table' && slot.kind === 'table') {
@@ -403,6 +418,8 @@ ${colors?.key}` : assetId;
     dropLeftovers(root);
     const used = usedRelationshipIds(root);
     rels = rels.filter((rel) => isRelType(rel, 'slideLayout') || used.has(rel.id) || keptUnnamed(rel.type, root, free !== undefined));
+    // What only one slide may point at (a chart no slot fills, a diagram) is copied for every slide after the first.
+    rels = rels.map((rel) => ownPart(rel, part));
 
     out.write(part, openableSizes(serializeXml(doc)));
     writeRels(out, part, rels);

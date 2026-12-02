@@ -141,7 +141,8 @@ export type ManifestChange =
    * which holds what its sample shows; its `size` is still set. A big number is guessed from the
    * sample (see template-studio.md), and a title is never one. With nothing to count the change is
    * rejected with the reason. `pattern` counts one pattern, and `slot` one slot of it; without
-   * them, every pattern.
+   * them, every pattern. A `slot` is named with its `pattern`: alone it is rejected, as slots of two
+   * patterns may share a name.
    */
   | { op: 'recountBudgets'; pattern?: string; slot?: string };
 

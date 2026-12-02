@@ -3,6 +3,112 @@
 What changed in each version, newest first, with what to do when upgrading. The version you have installed is
 in `node_modules/slotdeck/package.json`.
 
+## 0.11.1
+
+What a second review of 0.10.2 and 0.11.0 left open. `prepareManifest` no longer keeps in memory every
+manifest it tries, a template slide that shows a chart of its own can be used twice in a deck, and some
+readings of decks made by hand are set right. No part of a manifest or a deck changes. A deck that rendered
+before renders as it did, with two exceptions that are corrections (see "Upgrading from 0.11.0").
+
+### Fixed
+
+- **`prepareManifest`, and a studio that edits a template, no longer hold the slides they read for every
+  manifest they try.** The slides the software lays out are made with a reading of the template's slides, one
+  for each set of patterns, and every reading was kept for as long as the template's file was open: about
+  5 MB a manifest on the demo template, about 46 MB on a template of 33 layouts. `prepareManifest` tries a
+  manifest for each layout and for each change it makes, and `changeManifest` checks one before and one after
+  every change. On that template of 33 layouts one `prepareManifest` held about 4.9 GB, more than Node gives
+  a process unless it is told otherwise, and stopped with `JavaScript heap out of memory`; an app that keeps
+  a template open grew with every edit. The four readings asked for last are kept now. The same call holds
+  about 250 MB, runs in a heap of 512 MB, takes the time it took and gives the same manifest. Since 0.6.0, on
+  a manifest that names a `free.base` or `free.styles`, which `checkManifest` builds those slides' kit for.
+- **A template slide that shows a chart or a diagram of its own can be used more than once in a deck.** A
+  chart that the template drew on a slide, and that no slot fills, is a part of the file that belongs to one
+  slide; so are the parts of a diagram (SmartArt). Every slide made of that template slide pointed at the
+  template's one part, and PowerPoint did not open the deck; no check said so. Each slide after the first now
+  gets its own copy, with the workbook of the chart's data, its style and its colours, as PowerPoint makes one
+  when a person duplicates the slide. A picture inside it is shared, as every picture is. A deck that uses
+  such a slide once is the file it was.
+- **A line at the foot of a deck of six slides or more no longer squeezes the slides the software lays out.**
+  On a deck whose titles and bodies are placeholders, a line of small print drawn at the foot of each slide is
+  the one text of its slide that states a place. It was read as where content stands, and the room of every
+  free slide and of every composed layout was the strip that line stands in: four tenths of the slide for a
+  line that wide, beside a logo in the corner. 0.11.0 set this right for a deck of three to five slides; the
+  same deck with seven slides was still squeezed. On a slide of such placeholders where nothing but the deck's
+  own texts states a place, content now stands where the slide layout puts it. Everywhere else the rule is
+  what it was.
+- **The frame of a deck of three to five slides does not hang on a pixel.** Such a deck keeps what stands in
+  the same place in its margins on every slide but two. Places were compared in whole percents of the slide,
+  so a logo put a tenth of a point to the left on one slide could fall on the other side of a percent, and the
+  deck had no frame: its free slides went back to the strip of the logo, in 8 pt. The same place is now the
+  same to a hair, within half a hundredth of the slide each way, and what stood in the same whole percents
+  still does. And a picture is the same picture whichever part of the file holds its bytes: a logo pasted
+  onto each slide anew, which some programs save as a picture for each slide, is one logo. A deck of six
+  slides or more is read as before.
+- **A picture placeholder that takes its place from its slide layout can be filled.** The pictures of a photo
+  album made in PowerPoint are such placeholders. A slot on one passed `checkManifest` and `validateDeck`, and
+  `renderDeck` then stopped at `picture shape is missing its image or its frame`. The picture now states the
+  place it takes, turned as its layout turns it, and the new picture is cut to that frame; with a `box` it
+  stands in the box. `inspectTemplate` and `studioView` read such a picture where it stands, with
+  `inherits: { box: true }`, where they read it at the corner of the slide with no size.
+- **What a filled picture's `box` cannot be made of names its slide and its slot**, as a text's does since
+  0.10.2: `slide 1 / icon: a picture area can only be set for a picture that is not inside a group`.
+- **A placeholder whose slide states where it starts and no size is read there.** PowerPoint takes a place
+  whole: it draws such a shape at that point with no width, and reads nothing of the layout's place. 0.11.0
+  read it in the layout's box.
+- **A list that opens at its second level is read at the size of its first.** The `fontSizes` a placeholder
+  takes from its layout were the size of its first paragraph alone. They are every size its paragraphs are
+  set at, largest first, as the sizes a slide states are listed, so a slot made from such a list is counted
+  at the larger size.
+
+### Documentation set right
+
+- `manifest-format.md` called a slot's `size` informational. It is read: the `size` of a layout's title is the
+  size the slides the software lays out set their title at, and work their other sizes out from.
+- `template-studio.md` said a placeholder is read with the sizes "it is shown with". They are the sizes its
+  text is set at: where PowerPoint shrank an overfull text to fit, the slide shows it smaller. It now also
+  says that a turned shape is read at the frame it has before it is turned, and how a placeholder that its
+  layout has no match for is read.
+- `template-studio.md` and `prompts/upgrade-0.11.0.md` say to run `recountBudgets` before a slot of a manifest
+  stored before 0.11.0 is given a `box`: a `box` scales the budget the slot has, and the length of a sample
+  scaled by an area is far under what the box holds.
+- `prompts/upgrade-0.11.0.md` said the slides the software lays out are set "at the template's own sizes" once
+  budgets are counted again. They are set from the title's real size, as the changelog says.
+- `troubleshooting.md` has the refusal of a `box` for a shape with nowhere to state a place, and the two
+  errors above.
+
+### Upgrading from 0.11.0
+
+- **Nothing has to change.** No stored manifest and no stored deck is changed by the upgrade. An app that
+  gave Node a larger heap for `prepareManifest` (`--max-old-space-size`), or restarted its process to get
+  memory back, no longer needs to.
+- **Two kinds of template change with the upgrade itself,** on the slides the software lays out and in a
+  layout composed on them (`composePattern`, `designKit`). The frame is read from the file when a deck is
+  rendered, so this holds for a stored manifest and a stored deck as they are:
+  - A deck of six slides or more whose texts are placeholders, with a line of small print at the foot of its
+    slides: those slides take the room of the deck's own content, where they were set in the strip of that
+    line.
+  - A deck of three to five slides whose logo stands a hair off on one slide, or is a picture of its own on
+    each: its free slides keep the logo and take the room of the deck's content, as 0.11.0 meant them to.
+
+  A slide that fills one of the template's own layouts is the same slide. What was rendered before was the
+  error, so no setting keeps it.
+- **A deck that could not be opened** because it used a slide with a chart or a diagram twice opens when it is
+  rendered again.
+- **Code that reads `inspectTemplate`:** a picture placeholder that states no place now has its layout's
+  `box` and `inherits: { box: true }`; the `fontSizes` a text takes from its layout can hold more than one
+  size. `{ inherited: false }` reads both as before.
+
+### Known
+
+- A logo that stands over the box of the titles is kept where it is on the slides the software lays out, and a
+  long title runs under it, as it does on the template's own slides. No check says so.
+- `prepareManifest` still takes its time on a large template (over a minute on one of 33 layouts): each
+  manifest it tries reads the slides again. Only the memory is bounded.
+- `recountBudgets` is not among the operations `editManifest` offers a model, and until budgets are counted
+  again a model is shown the old ones.
+- A page number drawn as a plain text box, not as the page-number placeholder, is read as content.
+
 ## 0.11.0
 
 A placeholder is read where it stands, and a short deck has a frame. Both are for decks made by hand, whose

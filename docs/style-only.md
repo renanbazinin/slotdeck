@@ -147,7 +147,16 @@ Everything else is as with a prepared template: the deck fields a person gave, i
   least (from 0.11.0): a logo drawn by hand in the corner of each content slide is on the free slides, whose
   room is where the file's own content stands, and a line at their foot is a field of the deck. Before 0.11.0
   the free slides of such a file were set in the strip its logo stands in. What such a file repeats in the
-  middle of its slides is content. A logo on the slide layout or the master is always there.
+  middle of its slides is content. A logo on the slide layout or the master is always there. The same place is
+  the same to a hair (from 0.11.1): a logo a pixel off on one slide, or pasted onto each slide as a picture of
+  its own, is one logo.
+- A line of small print at the foot of a file of six slides or more is a field of the deck, as it always
+  was. On a file whose texts are placeholders that line is the one text of its slide with a place of its own,
+  and before 0.11.1 the free slides were set in the strip it stands in: four tenths of the slide for a line
+  that wide. Their room is now where the layout puts the content of those slides.
+- A logo that stands over the box of the titles is kept where it is, and a long title of a free slide runs
+  under it, as a long title does on the file's own slides. Keep titles short on such a file, or move the logo
+  clear of the title's box in the file.
 - Pictures that the file shows as text (a title saved as an image) cannot be read.
 
 ## Checking a result

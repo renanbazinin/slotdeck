@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { placeholderPhoto } from '../examples/placeholder.ts';
-import { DeckValidationError, PptxPackage, loadTemplate, renderDeck, validateDeck } from '../src/index.ts';
+import { DeckValidationError, PptxPackage, checkManifest, loadTemplate, renderDeck, validateDeck } from '../src/index.ts';
 import type { DeckSpec, RenderOptions, SlideSpec, TemplateManifest } from '../src/index.ts';
 import { ContentTypes, readRels, relsOwner, resolveTarget } from '../src/pptx/package.ts';
 import { readPresentation } from '../src/pptx/presentation.ts';
@@ -10,7 +10,7 @@ import { NS, childElement, childElements, descendants, parseXml, path, rootEleme
 import type { Element } from '../src/pptx/xml.ts';
 import { placeShape } from '../src/render/repeat.ts';
 import { writable } from '../src/util/chars.ts';
-import { placeholdersPptx, withPart } from './by-hand.ts';
+import { placeholdersPptx, withPart, withPicturePlaceholder } from './by-hand.ts';
 import { buildFixturePptx, fixtureManifest, fixtureWithSlide } from './fixture.ts';
 
 const fixture = buildFixturePptx();
@@ -342,6 +342,39 @@ test('a place is made where a shape states its properties, and a box is refused 
   assert.throws(() => placeShape(inside, box, 1000, 400), /not inside a group/);
   // In a deck the refusal names its slide and its slot: the icon stays as drawn (`empty: 'keep'`), in a group, and is given a box.
   assert.throws(() => render({ slides: [contentSlide()] }, {}, withBox('icon', box)), /^Error: slide 1 \/ icon: a box can only be set for a shape that is not inside a group$/);
+  // The same icon filled with a picture: before 0.11.1 that refusal named neither its slide nor its slot.
+  assert.throws(() => render({ slides: [contentSlide({ icon: { asset: 'square' } })] }, {}, withBox('icon', box)), /^Error: slide 1 \/ icon: a picture area can only be set for a picture that is not inside a group$/);
+});
+
+test('a picture placeholder that takes its place from its layout is filled where the layout puts it', () => {
+  // A photo album made in PowerPoint: the picture of slide 2 is a placeholder whose slide states no place.
+  // Before 0.11.1 a slot on it passed every check, and the render stopped at "picture shape is missing its image or its frame".
+  const place = { x: 0.5, y: 0.25, w: 0.4, h: 0.6 };
+  const album = withPicturePlaceholder(placeholdersPptx(), 2, 'ppt/slideLayouts/slideLayout2.xml', place, 'rot="300000"');
+  const photo = { name: 'photo', kind: 'image' as const, imageKind: 'photo' as const, shapeId: '95' };
+  const manifest = (slot: object): TemplateManifest => ({ version: 1, name: 'album', language: 'en', direction: 'ltr', patterns: [{ id: 'page', sourceSlide: 2, description: 'A photo.', slots: [{ name: 'title', kind: 'text', shapeId: '2' }, slot as typeof photo] }] });
+  const deck: DeckSpec = { version: 1, slides: [{ pattern: 'page', slots: { title: 'The harbour', photo: { asset: 'wide' } } }] };
+  const filled = (slot: object) => {
+    const template = loadTemplate(album, manifest(slot));
+    assert.deepEqual(checkManifest(template).filter((issue) => issue.severity === 'error'), []);
+    const pkg = PptxPackage.load(renderDeck(template, deck, { assets }).pptx);
+    const picture = shape(rootElement(parseXml(pkg.readText('ppt/slides/slide1.xml'))), '95') as Element;
+    const xfrm = path(picture, [NS.p, 'spPr'], [NS.a, 'xfrm']) as Element;
+    const { slideWidth, slideHeight } = readPresentation(pkg);
+    const at = (name: string, attribute: string) => Number(childElement(xfrm, NS.a, name)?.getAttribute(attribute)) / (attribute === 'x' || attribute === 'cx' ? slideWidth : slideHeight);
+    const crop = path(picture, [NS.p, 'blipFill'], [NS.a, 'srcRect']);
+    return { place: [at('off', 'x'), at('off', 'y'), at('ext', 'cx'), at('ext', 'cy')].map((value) => Math.round(value * 1000) / 1000), rot: xfrm.getAttribute('rot'), cropped: Number(crop?.getAttribute('l') ?? 0) > 0, held: descendants(picture, NS.p, 'ph')[0]?.getAttribute('type'), pkg };
+  };
+  // It states the place it took, turned as its layout turns it, and the photo is cut to that frame: a wide photo loses its sides.
+  const own = filled(photo);
+  assert.deepEqual([own.place, own.rot, own.cropped, own.held], [[place.x, place.y, place.w, place.h], '300000', true, 'pic']);
+  assertIntact(own.pkg);
+  // With a box, it stands in the box.
+  const box = { x: 0.1, y: 0.3, w: 0.3, h: 0.3 };
+  assert.deepEqual([filled({ ...photo, box }).place, filled({ ...photo, box }).rot], [[box.x, box.y, box.w, box.h], '300000']);
+  // A picture with no layout to take a place from is refused as before, and the refusal names its slide and its slot.
+  const orphan = withPart(album, 'ppt/slideLayouts/slideLayout2.xml', (xml) => xml.replace(/<p:sp><p:nvSpPr><p:cNvPr id="95".*?<\/p:sp>/, ''));
+  assert.throws(() => renderDeck(loadTemplate(orphan, manifest(photo)), deck, { assets }), /^Error: slide 1 \/ photo: picture shape is missing its image or its frame$/);
 });
 
 test('a placeholder that its layout turns stays turned when a box gives it a place of its own', () => {
