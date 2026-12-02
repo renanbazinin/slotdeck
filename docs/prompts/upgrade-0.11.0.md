@@ -68,15 +68,19 @@ const result = changeManifest(template, [{ op: 'recountBudgets' }]);
   in its box), and the sentence is how they see it. A stored deck written to a budget that came down is told
   so by `validateDeck` from then on: its text was longer than its box before, too.
 - Say one more thing beside the action: on a template whose title is such a placeholder, the slides the
-  software lays out itself were set too small, and are set at the template's own sizes once it is counted again.
+  software lays out itself were set too small, and are set from the title's real size once it is counted again.
   A deck rendered again after that shows it.
+- Where the studio lets a person move or resize a slot (`setSlot` with a `box`), have it count such a
+  template first: a `box` scales the budget a slot has, and a budget from before 0.11.0 is the length of a
+  sample, so the slot would come out with less than its new box holds.
 
 `{ op: 'recountBudgets', pattern: 'id' }` counts one layout, and with `slot: 'name'` one slot of it, where the
 studio already has a place for a slot's own actions. That is optional.
 
 **3. Shapes that had no size.** Whatever "Find out first" found for a box with no width or height can go for
 text: a text placeholder now has its place. Keep it for shapes that are not text (an empty placeholder still
-has none: it shows nothing on the slide).
+has none: it shows nothing on the slide). From 0.11.1 a picture placeholder that is filled has its place as
+well: the picture of a photo album, which states none of its own.
 
 **4. Nothing to do for short templates, and one thing to tell their keepers.** A template of three to five
 slides now keeps what repeats in its margins (a logo drawn on each slide, a line of small print at the foot) as

@@ -180,6 +180,11 @@ export class ContentTypes {
     this.overrides.set(`/${partPath}`, contentType);
   }
 
+  /** The content type a part states for itself, or `undefined` when it takes the one of its extension. */
+  overrideOf(partPath: string): string | undefined {
+    return this.overrides.get(`/${partPath}`);
+  }
+
   removeOverride(partPath: string): void {
     this.overrides.delete(`/${partPath}`);
   }

@@ -42,10 +42,15 @@ export interface ShapeInfo {
   /**
    * What a placeholder with text takes from its slide layout, or its master, because its own slide
    * states none: its place (`box` is then where the layout puts it) and the size of its text
-   * (`fontSizes` is then the one size it is set at, to half a point). Most titles and bodies of a
-   * deck made by hand are such placeholders. Left out for a shape that states both itself. From
-   * 0.11.0; before, such a shape was read with no size at the corner of the slide, and its text
-   * with no size.
+   * (`fontSizes` is then the sizes its paragraphs are set at, to half a point, largest first: one
+   * size for most texts, two for a list with a second level). Most titles and bodies of a deck made
+   * by hand are such placeholders. Left out for a shape that states both itself. From 0.11.0;
+   * before, such a shape was read with no size at the corner of the slide, and its text with no
+   * size. From 0.11.1 a picture placeholder that states no place has its layout's as well.
+   *
+   * The sizes are the ones the text is set at, as the sizes a slide states are: where PowerPoint
+   * shrank an overfull text to fit (`normAutofit`), it shows smaller. And a box is the frame a shape
+   * has before it is turned, for a shape its layout turns as for one its slide turns.
    */
   inherits?: { box?: true; fontSize?: true };
 }
@@ -89,6 +94,28 @@ const IDENTITY: Transform = { sx: 1, sy: 1, tx: 0, ty: 0 };
 /** What a shape that inherits was read as from its own slide alone: its box and its font sizes. */
 const stated = new WeakMap<ShapeInfo, Pick<ShapeInfo, 'box' | 'fontSizes'>>();
 
+/** The first part of the file that holds a picture's bytes, by shape: a logo pasted onto each slide may be a part of its own on each. */
+const pictures = new WeakMap<ShapeInfo, string>();
+
+/**
+ * What tells whether two shapes show the same picture: the part that holds it, or, for a file
+ * that keeps the same bytes in several parts, the first of them. A working part of the package:
+ * it is not exported.
+ */
+export function pictureOf(shape: ShapeInfo): string {
+  return pictures.get(shape) ?? shape.image?.part ?? '';
+}
+
+/** Tells the bytes of one picture from another's without reading all of them: their number, and their start and end. */
+function fingerprint(bytes: Uint8Array): string {
+  const hash = (from: number, to: number) => {
+    let value = 0x811c9dc5;
+    for (let index = Math.max(0, from); index < Math.min(bytes.length, to); index++) value = Math.imul(value ^ (bytes[index] as number), 0x01000193) >>> 0;
+    return value.toString(16);
+  };
+  return `${bytes.length}|${hash(0, 4096)}|${hash(bytes.length - 4096, bytes.length)}`;
+}
+
 /**
  * A template as its slides alone state it (see {@link InspectOptions.inherited}), from one read
  * with what its placeholders inherit. For the software's own steps that were made for slides read
@@ -122,10 +149,16 @@ export function inspectTemplate(pkg: PptxPackage, options: InspectOptions = {}):
   // What a layout and a master give a placeholder is read only for a template that has such a placeholder.
   let styles: TextStyles | undefined;
   const round = (value: number) => Math.round(value * 10000) / 10000;
+  /** Shapes whose own slide states where they start: a place of their own, also where it states no size (from 0.11.1). */
+  const started = new WeakSet<ShapeInfo>();
   const inherit = (slide: number, shape: ShapeInfo): void => {
-    if (options.inherited === false || shape.kind !== 'text' || shape.placeholder === undefined) return;
-    const placed = shape.box.w > 0 || shape.box.h > 0;
-    const sized = (shape.fontSizes?.length ?? 0) > 0;
+    // A text placeholder, and from 0.11.1 a picture placeholder: the picture of a photo album stands where its layout puts it.
+    const pictured = shape.kind === 'picture';
+    if (options.inherited === false || (shape.kind !== 'text' && !pictured) || shape.placeholder === undefined) return;
+    // PowerPoint takes a place whole: a slide that states where the shape starts and no size draws it
+    // there with no width, and reads nothing of the layout's place.
+    const placed = shape.box.w > 0 || shape.box.h > 0 || started.has(shape);
+    const sized = pictured || (shape.fontSizes?.length ?? 0) > 0;
     if (placed && sized) return;
     styles ??= new TextStyles(pkg);
     const was: Pick<ShapeInfo, 'box' | 'fontSizes'> = { box: shape.box, fontSizes: shape.fontSizes };
@@ -138,9 +171,11 @@ export function inspectTemplate(pkg: PptxPackage, options: InspectOptions = {}):
       }
     }
     if (!sized) {
-      const size = styles.frame(slide, shape.id)?.paragraphs[0]?.run.size;
-      if (size !== undefined) {
-        shape.fontSizes = [Math.round(size * 2) / 2];
+      // Every size its paragraphs are set at, largest first, as the sizes a slide states are listed: a
+      // list that opens at its second level is set at the size of its first level all the same.
+      const sizes = new Set((styles.frame(slide, shape.id)?.paragraphs ?? []).map((paragraph) => Math.round(paragraph.run.size * 2) / 2).filter((size) => size > 0));
+      if (sizes.size > 0) {
+        shape.fontSizes = [...sizes].sort((a, b) => b - a);
         inherits.fontSize = true;
       }
     }
@@ -149,6 +184,7 @@ export function inspectTemplate(pkg: PptxPackage, options: InspectOptions = {}):
       stated.set(shape, was);
     }
   };
+  const firstWith = new Map<string, string>();
   const slides = pres.slides.map((ref, index): SlideInfo => {
     const rels = readRels(pkg, ref.part);
     const targets = new Map(rels.map((rel) => [rel.id, resolveTarget(ref.part, rel.target)]));
@@ -180,6 +216,7 @@ export function inspectTemplate(pkg: PptxPackage, options: InspectOptions = {}):
           box: toBox(xfrm, transform, pres.slideWidth, pres.slideHeight),
         };
         if (groupId !== undefined) info.groupId = groupId;
+        if (xfrm && childElement(xfrm, NS.a, 'off')) started.add(info);
 
         const placeholder = descendants(el, NS.p, 'ph')[0];
         if (placeholder && local !== 'grpSp') info.placeholder = placeholder.getAttribute('type') ?? 'body';
@@ -205,6 +242,9 @@ export function inspectTemplate(pkg: PptxPackage, options: InspectOptions = {}):
               geometry: preset?.getAttribute('prst') ?? 'custom',
             };
             if (pkg.has(part)) {
+              const print = fingerprint(pkg.read(part));
+              if (!firstWith.has(print)) firstWith.set(print, part);
+              pictures.set(info, firstWith.get(print) as string);
               try {
                 const size = readImageInfo(pkg.read(part));
                 info.image.width = size.width;

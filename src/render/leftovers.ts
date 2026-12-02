@@ -1,5 +1,7 @@
 // What a slide cloned from the template brings along that is the template's own sample content and
 // not the deck's: tags that add-ins keep on it, and animations of shapes or paragraphs that are gone.
+import { readRels, relativeTarget, resolveTarget, writeRels } from '../pptx/package.ts';
+import type { ContentTypes, PptxPackage, Relationship } from '../pptx/package.ts';
 import { NS, childElement, childElements, descendants, path, removeNode } from '../pptx/xml.ts';
 import type { Element } from '../pptx/xml.ts';
 
@@ -69,6 +71,65 @@ export function dropLeftovers(root: Element): void {
     if (childElements(list).length === 0) removeNode(list);
   }
   if (descendants(timing, NS.p, 'spTgt').length === 0) removeNode(timing);
+}
+
+/**
+ * Kinds of relationship of a slide whose part belongs to that slide alone, by the last part of
+ * their type: a chart the template drew and no slot fills, and the parts of a diagram. PowerPoint
+ * does not open a file in which two slides point at one of them.
+ */
+const ONE_SLIDE = new Set(['chart', 'chartEx', 'diagramData', 'diagramLayout', 'diagramQuickStyle', 'diagramColors', 'diagramDrawing']);
+/** What such a part holds of its own and takes along when it is copied: the workbook of a chart's data, its style, its colours. A picture is shared, as every picture is. */
+const WITH_ITS_PART = new Set(['package', 'oleObject', 'chartStyle', 'chartColorStyle', 'themeOverride', 'chartUserShapes']);
+const kindOf = (type: string): string => type.slice(type.lastIndexOf('/') + 1);
+
+/**
+ * Gives each slide of a deck its own copy of what a slide may not share. A template slide that is
+ * used twice was cloned with its relationships as they were, so both clones pointed at the template's
+ * one chart part (or diagram), and PowerPoint refused the file. The first slide that points at
+ * such a part keeps it, so a deck that used the template slide once is the file it always was;
+ * each later slide gets a copy, as PowerPoint makes one when a person duplicates the slide.
+ */
+export function slideOwnParts(pkg: PptxPackage, types: ContentTypes): (rel: Relationship, slidePart: string) => Relationship {
+  const taken = new Set<string>();
+  /** A name no part has yet, beside the part it is a copy of: `chart1.xml` gives `chart4.xml`. */
+  const freeName = (part: string): string => {
+    const dot = part.lastIndexOf('.');
+    const stem = (dot > part.lastIndexOf('/') ? part.slice(0, dot) : part).replace(/\d+$/, '');
+    const extension = dot > part.lastIndexOf('/') ? part.slice(dot) : '';
+    let number = 1;
+    while (pkg.has(`${stem}${number}${extension}`)) number++;
+    return `${stem}${number}${extension}`;
+  };
+  const copy = (part: string): string => {
+    const name = freeName(part);
+    pkg.write(name, pkg.read(part));
+    const type = types.overrideOf(part);
+    if (type) types.setOverride(name, type);
+    const rels = readRels(pkg, part);
+    if (rels.length > 0) {
+      writeRels(
+        pkg,
+        name,
+        rels.map((rel) => {
+          if (rel.external || !WITH_ITS_PART.has(kindOf(rel.type))) return rel;
+          const target = resolveTarget(part, rel.target);
+          return pkg.has(target) ? { ...rel, target: relativeTarget(name, copy(target)) } : rel;
+        }),
+      );
+    }
+    return name;
+  };
+  return (rel, slidePart) => {
+    if (rel.external || !ONE_SLIDE.has(kindOf(rel.type))) return rel;
+    const target = resolveTarget(slidePart, rel.target);
+    if (!pkg.has(target)) return rel;
+    if (!taken.has(target)) {
+      taken.add(target);
+      return rel;
+    }
+    return { ...rel, target: relativeTarget(slidePart, copy(target)) };
+  };
 }
 
 const NS_DIAGRAM = 'http://schemas.openxmlformats.org/drawingml/2006/diagram';

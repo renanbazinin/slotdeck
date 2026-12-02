@@ -2,12 +2,13 @@
 // the sample's run, its comments, its add-ins' tags, and animations of shapes or paragraphs that
 // are gone. No test calls a model.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { placeholderPhoto } from '../examples/placeholder.ts';
 import { PptxPackage, loadTemplate, renderDeck } from '../src/index.ts';
-import type { DeckSpec, SlideSpec } from '../src/index.ts';
-import { readRels } from '../src/pptx/package.ts';
+import type { DeckSpec, SlideSpec, TemplateManifest } from '../src/index.ts';
+import { readRels, resolveTarget } from '../src/pptx/package.ts';
 import { parseXml, rootElement, serializeXml } from '../src/pptx/xml.ts';
 import { dropLeftovers, keptUnnamed } from '../src/render/leftovers.ts';
 import { buildFixturePptx, fixtureManifest } from './fixture.ts';
@@ -147,4 +148,104 @@ test('a relationship the slide does not name stays where what it shows needs it,
   for (const kind of ['hyperlink', 'comments', 'tags', 'image', 'chart']) assert.equal(keptUnnamed(`${R}/${kind}`, plain, false), false, kind);
   assert.equal(keptUnnamed('http://schemas.microsoft.com/office/2018/10/relationships/comments', plain, false), false);
   assert.deepEqual([keptUnnamed(`${R}/someAddIn`, plain, false), keptUnnamed(`${R}/someAddIn`, plain, true)], [true, false]);
+});
+
+// ---------------------------------------------------------------------------
+// What one slide alone may point at (0.11.1): a chart no slot fills, a diagram.
+
+const CHART = `${REL}/chart`;
+const chartTargets = (pkg: PptxPackage, slide: number) =>
+  readRels(pkg, `ppt/slides/slide${slide}.xml`)
+    .filter((rel) => rel.type === CHART)
+    .map((rel) => resolveTarget(`ppt/slides/slide${slide}.xml`, rel.target));
+const ownParts = (pkg: PptxPackage) => pkg.paths().filter((path) => /^ppt\/(charts|embeddings)\/[^_]/.test(path)).sort();
+
+/**
+ * A template whose first slide shows a native chart that is no slot: a deck of the demo template
+ * with a chart on it, taken as a template. A file PowerPoint opens, which the fixture is not.
+ */
+function chartTemplate(): { file: Uint8Array; manifest: TemplateManifest } {
+  const demo = new Uint8Array(readFileSync(new URL('../templates/demo.pptx', import.meta.url)));
+  const demoManifest = JSON.parse(readFileSync(new URL('../templates/demo.manifest.json', import.meta.url), 'utf8')) as TemplateManifest;
+  const chart = { type: 'column' as const, categories: ['Q1', 'Q2'], series: [{ name: 'Adoptions', values: [62, 74] }] };
+  const slots = { title: 'Sample', chart, chartDescription: 'Adoptions by quarter.' };
+  const file = renderDeck(loadTemplate(demo, demoManifest), { version: 1, fields: { organizationDepartment: 'Riverbend' }, slides: [{ pattern: 'chart-native', slots }] }, { layout: 'adaptive' }).pptx;
+  const title = demoManifest.patterns.find((pattern) => pattern.id === 'chart-native')?.slots.find((slot) => slot.name === 'title')?.shapeId as string;
+  const figures = { id: 'figures', sourceSlide: 1, description: 'A title over the chart the template draws.', slots: [{ name: 'title', kind: 'text' as const, shapeId: title }] };
+  return { file, manifest: { version: 1, name: 'figures', language: 'en', direction: 'ltr', patterns: [figures] } };
+}
+
+test('a chart of the template that no slot fills is not shared: each slide after the first has its own, with its workbook', () => {
+  const { file, manifest } = chartTemplate();
+  const template = loadTemplate(file, manifest);
+  const [original] = chartTargets(template.pkg, 1) as [string];
+  const slideOf = (title: string): SlideSpec => ({ pattern: 'figures', slots: { title } });
+  const pkg = PptxPackage.load(renderDeck(template, { version: 1, slides: [slideOf('One'), slideOf('Two'), slideOf('Three')] }, { layout: 'adaptive' }).pptx);
+  const charts = [1, 2, 3].map((slide) => chartTargets(pkg, slide)[0] as string);
+  // Before 0.11.1 all three pointed at the template's one chart, and PowerPoint did not open the file.
+  assert.equal(new Set(charts).size, 3, charts.join(' '));
+  assert.equal(charts[0], original);
+  const types = pkg.readText('[Content_Types].xml');
+  const workbooks = charts.map((chart) => {
+    assert.equal(pkg.readText(chart), pkg.readText(original), chart);
+    assert.ok(types.includes(`<Override PartName="/${chart}" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`), chart);
+    const [workbook] = readRels(pkg, chart).map((rel) => resolveTarget(chart, rel.target)) as [string];
+    assert.ok(pkg.has(workbook), workbook);
+    return workbook;
+  });
+  // The data of each chart is its own, so that a person who changes one chart's numbers changes one chart.
+  assert.equal(new Set(workbooks).size, 3, workbooks.join(' '));
+  // Every slide still shows its chart by a relationship of its own.
+  for (const slide of [1, 2, 3]) assert.match(pkg.readText(`ppt/slides/slide${slide}.xml`), /<c:chart [^>]*r:id="rId\d+"/);
+
+  // Used once, the slide is the file it always was: it keeps the template's chart and nothing is copied.
+  const once = PptxPackage.load(renderDeck(template, { version: 1, slides: [slideOf('One')] }, { layout: 'adaptive' }).pptx);
+  assert.deepEqual(chartTargets(once, 1), [original]);
+  assert.deepEqual(ownParts(once), ownParts(template.pkg));
+});
+
+test('the parts of a diagram are copied for a second slide, and a picture inside it is shared', () => {
+  const D = 'http://schemas.openxmlformats.org/drawingml/2006/diagram';
+  const MS = 'http://schemas.microsoft.com/office/2007/relationships';
+  const DRAWINGML = 'application/vnd.openxmlformats-officedocument.drawingml';
+  const kinds: Array<[id: string, type: string, part: string, contentType: string]> = [
+    ['rId20', `${REL}/diagramData`, 'data1.xml', `${DRAWINGML}.diagramData+xml`],
+    ['rId21', `${REL}/diagramLayout`, 'layout1.xml', `${DRAWINGML}.diagramLayout+xml`],
+    ['rId22', `${REL}/diagramQuickStyle`, 'quickStyle1.xml', `${DRAWINGML}.diagramStyle+xml`],
+    ['rId23', `${REL}/diagramColors`, 'colors1.xml', `${DRAWINGML}.diagramColors+xml`],
+    ['rId24', `${MS}/diagramDrawing`, 'drawing1.xml', 'application/vnd.ms-office.drawingml.diagramDrawing+xml'],
+  ];
+  const files = unzipSync(buildFixturePptx());
+  const text = (name: string) => strFromU8(files[name] as Uint8Array);
+  const header = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const frame =
+    `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="40" name="Diagram"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></p:xfrm>` +
+    `<a:graphic><a:graphicData uri="${D}"><dgm:relIds xmlns:dgm="${D}" r:dm="rId20" r:lo="rId21" r:qs="rId22" r:cs="rId23"/></a:graphicData></a:graphic></p:graphicFrame>`;
+  files['ppt/slides/slide1.xml'] = strToU8(text('ppt/slides/slide1.xml').replace('</p:spTree>', `${frame}</p:spTree>`));
+  const relationships = kinds.map(([id, type, part]) => `<Relationship Id="${id}" Type="${type}" Target="../diagrams/${part}"/>`).join('');
+  files['ppt/slides/_rels/slide1.xml.rels'] = strToU8(text('ppt/slides/_rels/slide1.xml.rels').replace('</Relationships>', `${relationships}</Relationships>`));
+  for (const [, , part] of kinds) files[`ppt/diagrams/${part}`] = strToU8(`${header}<x:part xmlns:x="urn:example:${part}"/>`);
+  // The diagram's data shows a picture: a part every slide may share.
+  const media = Object.keys(files).find((name) => name.startsWith('ppt/media/')) as string;
+  files['ppt/diagrams/_rels/data1.xml.rels'] = strToU8(
+    `${header}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/image" Target="../media/${media.slice('ppt/media/'.length)}"/></Relationships>`,
+  );
+  const overrides = kinds.map(([, , part, type]) => `<Override PartName="/ppt/diagrams/${part}" ContentType="${type}"/>`).join('');
+  files['[Content_Types].xml'] = strToU8(text('[Content_Types].xml').replace('</Types>', `${overrides}</Types>`));
+
+  const one = content({}).slides[0] as SlideSpec;
+  const pkg = PptxPackage.load(renderDeck(loadTemplate(zipSync(files), fixtureManifest), { version: 1, slides: [one, one] }, { assets: { p: photo }, layout: 'adaptive' }).pptx);
+  const targets = (slide: number) => new Map(readRels(pkg, `ppt/slides/slide${slide}.xml`).map((rel) => [rel.id, resolveTarget(`ppt/slides/slide${slide}.xml`, rel.target)]));
+  const [first, second] = [targets(1), targets(2)];
+  const types = pkg.readText('[Content_Types].xml');
+  for (const [id, , part, type] of kinds) {
+    assert.equal(first.get(id), `ppt/diagrams/${part}`, id);
+    // The drawing has no name in the slide: it is kept because the slide shows a diagram, and is copied with the rest.
+    const copy = second.get(id) as string;
+    assert.ok(copy && copy !== first.get(id) && pkg.has(copy), `${id} ${copy}`);
+    assert.equal(pkg.readText(copy), pkg.readText(`ppt/diagrams/${part}`));
+    assert.ok(types.includes(`<Override PartName="/${copy}" ContentType="${type}"/>`), copy);
+  }
+  assert.deepEqual(readRels(pkg, second.get('rId20') as string), readRels(pkg, 'ppt/diagrams/data1.xml'));
+  assert.ok(pkg.has(media));
 });

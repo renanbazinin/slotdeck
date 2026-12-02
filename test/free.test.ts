@@ -11,7 +11,7 @@ import { describeBlocks, freeContent, freeSlide, freeSlotDefs, freeSlots } from 
 import type { FreeBlockContent } from '../src/free/blocks.ts';
 import { contrast } from '../src/color/space.ts';
 import { checkDeck, freeTextFloor, overflowMessage } from '../src/deck/validate.ts';
-import { FREE_FRAME_ROOM, freeBaseRefusal, freeKit, freeKitOrReason, freeOffered, widened } from '../src/free/kit.ts';
+import { FREE_FRAME_ROOM, SCANS_KEPT, freeBaseRefusal, freeKit, freeKitOrReason, freeOffered, scansKept, widened } from '../src/free/kit.ts';
 import type { FreeTableSlot, FreeTextSlot } from '../src/free/plan.ts';
 import { arrangeBlocks, settle } from '../src/free/layout.ts';
 import { FREE_KIND_NOTES, MOST_BLOCKS, blockRuns, blocksOfRuns, freeOffer, freePattern } from '../src/free/offer.ts';
@@ -341,6 +341,21 @@ test('the demo template: the frame a free slide stands on and the styles its tex
   assert.deepEqual([kit.panel?.slide, kit.panel?.shapeId, kit.panel?.fill], [5, '7', 'E8F1F0']);
   assert.deepEqual([kit.table?.slide, kit.picture?.slide, kit.figureOnPanel], [8, 3, true]);
   assert.equal(freeKit(template), kit, 'worked out once for a template');
+});
+
+test('an open package keeps the slides it read for a few manifests, not for every manifest it was asked about', () => {
+  // A studio, and `prepareManifest`, try many manifests on one open package. Each set of patterns
+  // has its own reading of the slides: before 0.11.1 all of them were kept until the package was let go.
+  const { pkg } = loadTemplate(demoPptx, manifest);
+  const variant = (number: number): TemplateManifest => ({ ...manifest, patterns: manifest.patterns.map((pattern, index) => (index === 0 ? { ...pattern, description: `${pattern.description} ${number}` } : pattern)) });
+  assert.equal(scansKept(pkg), 0);
+  const kits = Array.from({ length: SCANS_KEPT + 6 }, (_, number) => freeKit({ pkg, manifest: variant(number) }));
+  assert.equal(scansKept(pkg), SCANS_KEPT);
+  // A manifest that was let go is read again, to the kit it had.
+  assert.ok(kits[0]);
+  assert.deepEqual(freeKit({ pkg, manifest: variant(0) }), kits[0]);
+  assert.deepEqual(freeKit({ pkg, manifest }), freeKit(template));
+  assert.equal(scansKept(pkg), SCANS_KEPT);
 });
 
 test('a manifest can name the frame, and can stop free slides being offered without breaking stored ones', () => {

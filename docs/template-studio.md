@@ -509,6 +509,11 @@ length of its sample for a budget on a shape that takes its place from its layou
 was made from the shape as it is read today, or was set since, and is left as it is. No manifest is counted
 again unasked: this operation is the one way.
 
+Count again before such a slot is given a `box`. `setSlot` with a `box` scales the budget the slot has by the
+change of its area, and from 0.11.0 the area it starts from is the box the layout gives the shape: a budget
+that is the length of a sample (100 characters) comes out as a part of that (45 in a box half as wide), far
+under what the box holds. Counted first, the slot has the budget of its box, and a `box` scales that.
+
 - Each such slot gets the `maxChars` and the `size` a slot made from the shape today gets (as `addSlot`
   counts), in the area (`box`) and at the font size (`fontSize`) the slot states where it states them. Its
   `maxParagraphs` and everything else stay. A `fontSize` the renderer cannot write (on a text whose runs state
@@ -967,9 +972,21 @@ const info = inspectTemplate(PptxPackage.load(pptxBytes));
 ```
 
 The raw list of shapes, without a manifest. `studioView` is this joined with a manifest. A placeholder with
-text has the `box` and the `fontSizes` it is shown with, also where its own slide leaves them to its slide
-layout, and `inherits` says which came from there (from 0.11.0). `inspectTemplate(pkg, { inherited: false })`
+text has the `box` its slide layout gives it and the `fontSizes` its text is set at, also where its own slide
+leaves them to its slide layout, and `inherits` says which came from there (from 0.11.0). A picture
+placeholder that states no place has its layout's too (from 0.11.1). `inspectTemplate(pkg, { inherited: false })`
 reads every shape by what its own slide states alone.
+
+Three things such a reading does not say, for a shape that states them itself as for one that inherits them:
+
+- The sizes are the ones the text is set at, largest first: one for most texts, two for a list with a second
+  level. Where PowerPoint shrank an overfull text to fit its box (`normAutofit`), the slide shows it smaller,
+  and a budget counted from the size is the budget of the text at its full size.
+- A `box` is the frame a shape has before it is turned. A caption that its layout sets on its side is read
+  lying flat, which can reach past the edge of the slide; `setSlot` takes a `box` the same way.
+- A placeholder that no placeholder of its slide layout answers to (one pasted from another deck) is read by
+  the nearest of its kind on the layout or the master. PowerPoint may draw such a shape elsewhere or not at
+  all: look at the slide before making a slot of it.
 
 ## Storing a manifest
 

@@ -3,11 +3,13 @@
 // the slides the software lays out.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { unzipSync, zipSync } from 'fflate';
+import { placeholderPhoto } from '../examples/placeholder.ts';
 import { PptxPackage, designKit, draftManifest, inspectTemplate, loadTemplate, renderDeck, styleManifest } from '../src/index.ts';
 import type { ShapeInfo, TemplateInfo } from '../src/index.ts';
 import { freeKitOrReason } from '../src/free/kit.ts';
 import { frameFacts } from '../src/template/measure.ts';
-import { placeholdersPptx, withPicture, withSlides, withTextBox } from './by-hand.ts';
+import { placeholdersPptx, withMoreSlides, withPicture, withSlides, withTextBox } from './by-hand.ts';
 
 const shape = (id: string, kind: ShapeInfo['kind'], box: ShapeInfo['box'], more: Partial<ShapeInfo> = {}): ShapeInfo => ({ id, name: '', kind, box, ...more });
 const deckOf = (slides: ShapeInfo[][]): TemplateInfo => ({ slideWidth: 12192000, slideHeight: 6858000, defaultFontSize: 18, slides: slides.map((shapes, index) => ({ number: index + 1, part: `ppt/slides/slide${index + 1}.xml`, layout: '', shapes })) });
@@ -113,6 +115,60 @@ test('a logo drawn by hand on a short deck is its frame: the slides the software
   assert.deepEqual([laidOut(twice).pictures, laidOut(twice).style.manifest.free], [0, { base: 'slide4' }]);
   // The file without a logo is laid out as it always was.
   assert.deepEqual([laidOut(pptx).pictures, laidOut(pptx).kit.area], [0, { x: 0.05, y: 0.04, w: 0.9, h: 0.91 }]);
+});
+
+test('the same place is the same to a hair, and the same picture is the same whichever part of the file holds it', () => {
+  const at = (x: number) => ({ ...corner, x });
+  const framed = (file: Uint8Array) => {
+    const info = inspectTemplate(PptxPackage.load(file));
+    const facts = frameFacts(info);
+    return info.slides.map((slide) => slide.shapes.filter((entry) => entry.kind === 'picture').map((entry) => (facts.isFrame(entry) ? 'frame' : 'content')).join(' ') || '-');
+  };
+  // A logo put on three slides by hand, on one of them a tenth of a point to the left: 85.5% and 85.49% of the
+  // slide's width. Before 0.11.1 places were compared in whole percents, the two fell either side of one, and
+  // the deck had no frame: every slide the software lays out stood in the strip of the logo, at 8 pt.
+  const hair = withPicture(withPicture(pptx, [2, 3], at(0.855)), [4], at(0.8549));
+  assert.deepEqual(framed(hair), ['-', 'frame', 'frame', 'frame', '-']);
+  assert.deepEqual([laidOut(hair).kit.area.x, laidOut(hair).kit.area.w, laidOut(hair).pictures], [0.05, 0.9, 1]);
+  // Two hundredths of the slide apart is another place: two slides of five are too few, as before.
+  assert.deepEqual(framed(withPicture(withPicture(pptx, [2, 3], at(0.855)), [4], at(0.835))), ['-', 'content', 'content', 'content', '-']);
+
+  // The same logo pasted onto each slide as a part of its own, as some programs save it.
+  const pasted = [2, 3, 4].reduce((file, slide) => withPicture(file, [slide], corner, 90 + slide), pptx);
+  assert.equal(PptxPackage.load(pasted).paths().filter((path) => path.startsWith('ppt/media/byhand')).length, 3);
+  assert.deepEqual(framed(pasted), ['-', 'frame', 'frame', 'frame', '-']);
+  assert.deepEqual([laidOut(pasted).kit.area.x, laidOut(pasted).kit.area.w, laidOut(pasted).pictures], [0.05, 0.9, 1]);
+  // Three pictures that are not one picture, in the same place: each is its slide's own.
+  const files = unzipSync(pasted);
+  files['ppt/media/byhand93.png'] = new Uint8Array(placeholderPhoto(80, 48, [200, 30, 30], [30, 30, 200]));
+  files['ppt/media/byhand94.png'] = new Uint8Array(placeholderPhoto(80, 48, [30, 200, 30], [200, 200, 30]));
+  assert.deepEqual(framed(zipSync(files)), ['-', 'content', 'content', 'content', '-']);
+});
+
+test('a deck of six slides or more keeps its room too: a line at its foot says nothing of where content stands', () => {
+  // The same deck made seven slides long: the logo and a line at the foot on its five slides of content.
+  const long = withMoreSlides(pptx, 2);
+  const inContent = [2, 3, 4, 6, 7];
+  assert.equal(inspectTemplate(PptxPackage.load(long)).slides.length, 7);
+  const line = { x: 0.05, y: 0.92, w: 0.4, h: 0.05 };
+  const framed = withTextBox(withPicture(long, inContent, corner), inContent, line, 'Riverbend · internal', 10);
+  // Before 0.11.1 the line was read as content on a deck this long: it is the one text of its slide that
+  // states a place, so the room of every slide the software lays out was the strip it stands in, four
+  // tenths of the slide, where the same deck with five slides had the whole width.
+  const kept = laidOut(framed);
+  assert.deepEqual([kept.kit.area.x, kept.kit.area.w, kept.pictures], [0.05, 0.9, 1]);
+  assert.ok(kept.kit.area.y >= 0.11 && kept.kit.area.y + kept.kit.area.h <= 0.91, 'under the logo and over the line');
+  const designed = designKit(loadTemplate(framed, kept.style.manifest));
+  assert.deepEqual([designed?.area.x, designed?.area.w], [0.05, 0.9], 'and so is the grid a layout is composed on');
+  // Right to left the logo stands at the left and the line at the right, and the room was the strip at the right.
+  const mirrored = withTextBox(withPicture(long, inContent, { ...corner, x: 0.04 }), inContent, { ...line, x: 0.55 }, 'Riverbend · internal', 10);
+  assert.deepEqual([laidOut(mirrored).kit.area.x, laidOut(mirrored).kit.area.w], [0.05, 0.9]);
+  // The line alone, with no logo: the same room.
+  const alone = laidOut(withTextBox(long, inContent, line, 'Riverbend · internal', 10));
+  assert.deepEqual([alone.kit.area.x, alone.kit.area.w], [0.05, 0.9]);
+  // A text of a slide's own that stands low is content as it was: only what the deck repeats in its margins is left out.
+  const once = laidOut(withTextBox(long, [2], line, 'A note on this slide alone', 10));
+  assert.deepEqual([once.kit.area.x, once.kit.area.w], [0.05, 0.9]);
 });
 
 test('a line at the foot of a short deck is a field of the deck, and titles that share a sample stay titles', () => {

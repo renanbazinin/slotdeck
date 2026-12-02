@@ -12,7 +12,7 @@ import { frameParts } from '../src/template/compose.ts';
 import { scalesWithText, textBudget } from '../src/template/manifest.ts';
 import type { TextSlotDef } from '../src/template/manifest.ts';
 import { lineRoomOf } from '../src/text/wide.ts';
-import { placeholdersPptx, withPart, withPicture, withRunProperties, withSlides } from './by-hand.ts';
+import { placeholdersPptx, withPart, withPicture, withPicturePlaceholder, withRunProperties, withSlides } from './by-hand.ts';
 import { buildFixturePptx, fixtureManifest } from './fixture.ts';
 
 const pptx = placeholdersPptx();
@@ -62,6 +62,35 @@ test('a placeholder is read where its layout puts it and at the size it is set, 
   // A page number is a placeholder with text too: the fixture's states no size, and takes one. Its layout is a stub and gives it no place.
   const taking = inspectTemplate(PptxPackage.load(buildFixturePptx())).slides.flatMap((slide) => slide.shapes).filter((shape) => shape.inherits !== undefined);
   assert.deepEqual(taking.map((shape) => [shape.placeholder, shape.inherits, shape.box.w]), [['sldNum', { fontSize: true }, 0]]);
+});
+
+test('what a placeholder is read as where its slide says a part of it, or its paragraphs are set at more than one size', () => {
+  const shapes = (file: Uint8Array, slide: number) => inspectTemplate(PptxPackage.load(file)).slides[slide - 1]?.shapes ?? [];
+  // A list that opens at its second level: set at 32 pt and at 24 pt, largest first, as the sizes a slide states
+  // are listed. Before 0.11.1 the size was that of its first paragraph alone, and its budget was counted at 24 pt.
+  const deep = withSlides(pptx, [2], (xml) => xml.replace('<a:p><a:r><a:t>Monthly', '<a:p><a:pPr lvl="2"/><a:r><a:t>Monthly'));
+  assert.deepEqual([shapes(deep, 2)[1]?.fontSizes, shapes(deep, 2)[1]?.inherits], [[32, 24], { box: true, fontSize: true }]);
+  const list = changeManifest(loadTemplate(deep, empty), [{ op: 'addPattern', slide: 2, id: 'content' }, { op: 'addSlot', pattern: 'content', shape: '3', role: 'list' }]);
+  assert.deepEqual([list.rejected, Object.values(slotsOf(list.manifest)).map((slot) => slot?.size)], [[], [32]], 'a slot made from it is counted at the larger');
+
+  // A title whose slide states where it starts and no size: PowerPoint takes a place whole, draws it there with
+  // no width, and reads nothing of the layout's place. Before 0.11.1 it was read in the layout's box.
+  const stated = '<p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr>';
+  const off = withSlides(pptx, [3], (xml) => xml.replace(`${stated.slice(0, -1)}/>`, `${stated}<a:xfrm><a:off x="2743200" y="2743200"/></a:xfrm></p:spPr>`));
+  assert.notDeepEqual(off, pptx);
+  assert.deepEqual([shapes(off, 3)[0]?.box, shapes(off, 3)[0]?.fontSizes, shapes(off, 3)[0]?.inherits], [{ x: 0.3, y: 0.4, w: 0, h: 0 }, [44], { fontSize: true }]);
+  assert.deepEqual(inspectTemplate(PptxPackage.load(off), { inherited: false }).slides[2]?.shapes[0]?.box, { x: 0.3, y: 0.4, w: 0, h: 0 });
+
+  // A picture placeholder that states no place stands where its layout puts it, as a text does: the picture of
+  // a photo album. Before 0.11.1 a studio drew it at the corner of the slide with no size.
+  const place = { x: 0.5, y: 0.25, w: 0.4, h: 0.6 };
+  const album = withPicturePlaceholder(pptx, 2, 'ppt/slideLayouts/slideLayout2.xml', place);
+  const picture = shapes(album, 2).find((shape) => shape.kind === 'picture');
+  assert.deepEqual([picture?.placeholder, picture?.box, picture?.inherits], ['pic', place, { box: true }]);
+  const view = studioView(loadTemplate(album, empty)).slides[1]?.shapes.find((shape) => shape.kind === 'picture');
+  assert.deepEqual(view?.box, place);
+  // Read by what its slide states alone, it is what it was.
+  assert.deepEqual(inspectTemplate(PptxPackage.load(album), { inherited: false }).slides[1]?.shapes.find((shape) => shape.kind === 'picture')?.box, { x: 0, y: 0, w: 0, h: 0 });
 });
 
 test('a studio sees such a placeholder where it stands, and a slot made from it has the budget of its box', () => {
