@@ -223,6 +223,55 @@ export interface ChartValue {
   series: Array<{ name: string; values: Array<number | null> }>;
   /** `percent` shows values with a percent sign (45 is shown as 45%). */
   format?: 'number' | 'percent';
+  /**
+   * Sets the series of a `column` or `bar` chart on each other, where they are parts of one whole:
+   * `sum` stacks their values, so that each bar is as long as its total; `percent` stacks them to
+   * 100%, so that each bar shows how its total divides. Left out, the series stand side by side.
+   * For a chart of two series or more: a line, a pie, a chart of one series and, for `percent`, a
+   * chart with a value under nothing are drawn as without it, and the deck's check says so (see
+   * {@link stackOf}). From 0.12.0.
+   */
+  stack?: 'sum' | 'percent';
+}
+
+/** Why a chart that asks for a stack is drawn without one: its type, its one series, or a value under nothing in a stack to 100%. */
+export type StackRefusal = 'line' | 'pie' | 'one-series' | 'below-zero';
+
+/**
+ * Why a chart cannot be drawn with the stack it asks for; `undefined` for a chart that can, and
+ * for one that asks for none. Columns and bars stack, a line and a pie do not; one series has
+ * nothing to stand on; a share of a whole is never under nothing.
+ */
+export function stackRefusal(chart: Pick<ChartValue, 'type' | 'series' | 'stack'>): StackRefusal | undefined {
+  if (chart.stack !== 'sum' && chart.stack !== 'percent') return undefined;
+  if (chart.type === 'line' || chart.type === 'pie') return chart.type;
+  if (chart.series.length < 2) return 'one-series';
+  if (chart.stack === 'percent' && knownValues(chart).some((value) => value < 0)) return 'below-zero';
+  return undefined;
+}
+
+/** The stack a chart is drawn with: what it asks for, where it can be drawn so (see {@link stackRefusal}). */
+export function stackOf(chart: Pick<ChartValue, 'type' | 'series' | 'stack'>): 'sum' | 'percent' | undefined {
+  return (chart.stack === 'sum' || chart.stack === 'percent') && stackRefusal(chart) === undefined ? chart.stack : undefined;
+}
+
+/**
+ * Where the stacks of a chart end, one for each category: the sum of its values over nothing
+ * (`up`) and of those under it (`down`, nothing or less), as PowerPoint stacks them. A value that
+ * is not known adds nothing.
+ */
+export function stackEnds(chart: Pick<ChartValue, 'categories' | 'series'>): Array<{ up: number; down: number }> {
+  return chart.categories.map((_, at) => {
+    let up = 0;
+    let down = 0;
+    for (const series of chart.series) {
+      const value = series.values[at];
+      if (typeof value !== 'number') continue;
+      if (value >= 0) up += value;
+      else down += value;
+    }
+    return { up, down };
+  });
 }
 
 /**

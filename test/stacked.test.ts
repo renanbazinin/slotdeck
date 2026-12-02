@@ -1,0 +1,296 @@
+// Stacked charts, from 0.12.0: `ChartValue.stack` sets the series of a column or bar chart on each
+// other (`sum`), or stacks them to 100% (`percent`). Without the field a chart is the chart it was.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { strFromU8, unzipSync } from 'fflate';
+import { formatIssue, loadTemplate, planDeck, renderDeck, validateDeck } from '../src/index.ts';
+import type { ChartValue, DeckSpec, JsonRequest, LlmProvider, SlideSpec, TemplateManifest } from '../src/index.ts';
+import { stackEnds, stackOf, stackRefusal } from '../src/deck/spec.ts';
+import { parseXml, rootElement } from '../src/pptx/xml.ts';
+import { chartAlt } from '../src/render/alt.ts';
+import { buildChartXml, numberOn } from '../src/render/chart.ts';
+import { buildFixturePptx, fixtureManifest } from './fixture.ts';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const pptx = buildFixturePptx();
+
+/** The fixture's first slide with its photo (shape 4) used as a chart slot. */
+const manifest: TemplateManifest = {
+  ...fixtureManifest,
+  patterns: [
+    ...fixtureManifest.patterns,
+    {
+      id: 'chart',
+      sourceSlide: 1,
+      description: 'A chart.',
+      figures: true,
+      slots: [
+        { name: 'title', kind: 'text', shapeId: '2' },
+        { name: 'chart', kind: 'chart', shapeId: '4', maxCategories: 4, maxSeries: 4, colors: ['00A252', '6924E8', 'F4A259'], text: { size: 9, font: 'Assistant', color: '0C0C0C' } },
+      ],
+    },
+  ],
+};
+const slot = manifest.patterns.at(-1)?.slots[1] as Parameters<typeof buildChartXml>[1];
+const build = (chart: ChartValue, writing: Parameters<typeof buildChartXml>[4] = {}, direction: 'ltr' | 'rtl' = 'ltr'): string => {
+  const xml = buildChartXml(chart, slot, 'rId1', direction, writing);
+  rootElement(parseXml(xml)); // well-formed
+  return xml;
+};
+
+const riders: ChartValue = {
+  type: 'column',
+  categories: ['2023', '2024', '2025'],
+  series: [
+    { name: 'Members', values: [120, 150, 180] },
+    { name: 'Day passes', values: [80, 90, 60] },
+    { name: 'Tourists', values: [30, 45, 4] },
+  ],
+};
+const slide = (chart: unknown): SlideSpec => ({ pattern: 'chart', slots: { title: 'T', chart: chart as ChartValue } });
+const deckOf = (...slides: SlideSpec[]): DeckSpec => ({ version: 1, slides });
+const axisOf = (xml: string, name: 'catAx' | 'valAx') => new RegExp(`<c:${name}>(?:(?!</c:${name}>).)*</c:${name}>`).exec(xml)?.[0] ?? '';
+const seriesOf = (xml: string): string[] => xml.match(/<c:ser>(?:(?!<\/c:ser>).)*<\/c:ser>/g) ?? [];
+
+test('which charts stack: columns and bars of two series or more, and to 100% only with no value under nothing', () => {
+  assert.equal(stackOf(riders), undefined);
+  assert.equal(stackOf({ ...riders, stack: 'sum' }), 'sum');
+  assert.equal(stackOf({ ...riders, type: 'bar', stack: 'percent' }), 'percent');
+  assert.deepEqual(
+    [stackRefusal({ ...riders, type: 'line', stack: 'sum' }), stackRefusal({ ...riders, type: 'pie', stack: 'percent' }), stackRefusal({ ...riders, series: riders.series.slice(0, 1), stack: 'sum' })],
+    ['line', 'pie', 'one-series'],
+  );
+  const mixed: ChartValue = { ...riders, series: [riders.series[0] as ChartValue['series'][number], { name: 'Refunds', values: [-40, null, -60] }] };
+  assert.equal(stackRefusal({ ...mixed, stack: 'percent' }), 'below-zero');
+  // Amounts stack over nothing and under it, as PowerPoint draws them; a value that is not known adds nothing.
+  assert.equal(stackOf({ ...mixed, stack: 'sum' }), 'sum');
+  assert.deepEqual(stackEnds(mixed), [{ up: 120, down: -40 }, { up: 150, down: 0 }, { up: 180, down: -60 }]);
+  // A value that names no stack asks for none.
+  assert.equal(stackOf({ ...riders, stack: 'stacked' as 'sum' }), undefined);
+});
+
+test('a stacked chart is drawn by PowerPoint\'s own grouping, and a stack to 100% has an axis of shares', () => {
+  for (const type of ['column', 'bar'] as const) {
+    const plain = build({ ...riders, type });
+    const sum = build({ ...riders, type, stack: 'sum' });
+    const percent = build({ ...riders, type, stack: 'percent' });
+    assert.ok(plain.includes('<c:grouping val="clustered"/>') && !plain.includes('<c:overlap'), type);
+    assert.ok(sum.includes('<c:grouping val="stacked"/>') && sum.includes('<c:gapWidth val="60"/><c:overlap val="100"/>'), type);
+    assert.ok(percent.includes('<c:grouping val="percentStacked"/>') && percent.includes('<c:overlap val="100"/>'), type);
+    // Bars of amounts start at nothing and end where PowerPoint ends them, as before.
+    assert.ok(axisOf(sum, 'valAx').includes('<c:min val="0"/>') && !axisOf(sum, 'valAx').includes('<c:max '), type);
+    // Shares run from nothing to the whole, labelled in quarters as percentages.
+    const shares = axisOf(percent, 'valAx');
+    assert.ok(shares.includes('<c:max val="1"/><c:min val="0"/>') && shares.includes('<c:numFmt formatCode="0%" sourceLinked="0"/>') && shares.includes('<c:majorUnit val="0.25"/>'), type);
+    // The data is the data the deck gave, at 100% too: Edit Data shows the same numbers.
+    assert.ok(percent.includes('<c:pt idx="0"><c:v>120</c:v></c:pt>') && percent.includes('<c:pt idx="2"><c:v>4</c:v></c:pt>'), type);
+  }
+  // A chart that cannot be drawn with the stack it asks for is the chart it is without it.
+  assert.equal(build({ ...riders, type: 'line', stack: 'sum' }), build({ ...riders, type: 'line' }));
+  const one: ChartValue = { ...riders, series: riders.series.slice(0, 1) };
+  assert.equal(build({ ...one, stack: 'percent' }), build(one));
+  const pie: ChartValue = { ...one, type: 'pie' };
+  assert.equal(build({ ...pie, stack: 'sum' }), build(pie));
+  const mixed: ChartValue = { ...riders, series: [riders.series[0] as ChartValue['series'][number], { name: 'Refunds', values: [-40, -20, -60] }] };
+  assert.equal(build({ ...mixed, stack: 'percent' }), build(mixed));
+  // Amounts with a value under nothing stack both ways, and their names stand at the foot of the plot.
+  const both = build({ ...mixed, stack: 'sum' });
+  assert.ok(both.includes('<c:grouping val="stacked"/>') && !axisOf(both, 'valAx').includes('<c:min val="0"/>') && axisOf(both, 'catAx').includes('<c:tickLblPos val="low"/>'));
+});
+
+test('the numbers of a stack stand on its parts, in a colour that reads there, and a part too short for its number has none', () => {
+  // On the chart's own colours: its near-black text reads on the green and the orange, and not on the purple.
+  assert.deepEqual([numberOn('00A252', '0C0C0C'), numberOn('6924E8', '0C0C0C'), numberOn('F4A259', '0C0C0C')], [undefined, 'FFFFFF', undefined]);
+  // A grey that reads on a white page reads on neither a dark part nor a mid one.
+  assert.deepEqual([numberOn('0E7C7B', '5C6B73'), numberOn('F4A259', '5C6B73'), numberOn('1B2A41', undefined)], ['FFFFFF', '000000', 'FFFFFF']);
+
+  const framed = build({ ...riders, stack: 'sum' }, { frame: { width: 400, height: 250 } });
+  const [members, passes, tourists] = seriesOf(framed) as [string, string, string];
+  for (const series of [members, passes, tourists]) assert.ok(series.includes('<c:dLblPos val="ctr"/>') && series.includes('<c:showVal val="1"/>') && !series.includes('outEnd'));
+  assert.ok(!members.includes('<c:txPr>') && passes.includes('<c:txPr>') && passes.includes('<a:srgbClr val="FFFFFF"/></a:solidFill></a:defRPr>'));
+  // 4 of an axis of some 300, in a plot of some 170 pt: two points of column for a number 9 pt high.
+  assert.ok(tourists.includes('<c:dLbl><c:idx val="2"/><c:delete val="1"/></c:dLbl>') && !tourists.includes('<c:idx val="0"/><c:delete'));
+  assert.ok(!members.includes('<c:dLbl>'));
+  // The chart states no numbers for all its series: each states its own.
+  assert.ok(/<\/c:ser><c:dLbls><c:delete val="1"\/><\/c:dLbls><c:gapWidth/.test(framed));
+  // Where the frame is not known every part has its number.
+  assert.ok(!build({ ...riders, stack: 'sum' }).includes('<c:dLbl>'));
+  // At 100% a part is as long as its share of its own bar: 4 of 244.
+  assert.ok(seriesOf(build({ ...riders, stack: 'percent' }, { frame: { width: 400, height: 250 } }))[2]?.includes('<c:dLbl><c:idx val="2"/><c:delete val="1"/></c:dLbl>'));
+  // A value that is not known has no part and no number; a part of nothing has no number.
+  const gaps = build({ ...riders, series: [riders.series[0] as ChartValue['series'][number], { name: 'Day passes', values: [80, null, 0] }], stack: 'sum' }, { frame: { width: 400, height: 250 } });
+  const second = seriesOf(gaps)[1] ?? '';
+  assert.ok(second.includes('<c:ptCount val="3"/><c:pt idx="0"><c:v>80</c:v></c:pt><c:pt idx="2"><c:v>0</c:v></c:pt>') && second.includes('<c:dLbl><c:idx val="2"/><c:delete val="1"/></c:dLbl>') && !second.includes('<c:idx val="1"/><c:delete'));
+  // A small chart shows no numbers, stacked or not.
+  assert.ok(!buildChartXml({ ...riders, stack: 'sum' }, { ...slot, detail: 'compact' }, 'rId1').includes('<c:showVal val="1"/>'));
+});
+
+test('a stacked chart that reads right to left starts at the right, with its legend upright at the left', () => {
+  const orientation = (part: string) => /<c:orientation val="(\w+)"\/>/.exec(part)?.[1];
+  const position = (part: string) => /<c:axPos val="(\w)"\/>/.exec(part)?.[1];
+  const hebrew: ChartValue = { ...riders, series: riders.series.map((series, at) => ({ ...series, name: ['מנויים', 'כרטיס יומי', 'תיירים'][at] as string })), stack: 'sum' };
+  const columns = build(hebrew, { mirrored: true }, 'rtl');
+  assert.deepEqual([orientation(axisOf(columns, 'catAx')), position(axisOf(columns, 'valAx'))], ['maxMin', 'r']);
+  assert.ok(columns.includes('<c:grouping val="stacked"/>') && columns.includes('<c:legendPos val="l"/>'));
+  // The number on a part is marked with the chart's language and reads left to right: set right to left, PowerPoint writes -60 as "60-".
+  assert.ok(seriesOf(columns)[1]?.includes('<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr lang="he-IL">'));
+  const bars = build({ ...hebrew, type: 'bar', stack: 'percent' }, { mirrored: true }, 'rtl');
+  assert.deepEqual([orientation(axisOf(bars, 'catAx')), position(axisOf(bars, 'catAx')), orientation(axisOf(bars, 'valAx'))], ['maxMin', 'r', 'maxMin']);
+  assert.ok(bars.includes('<c:grouping val="percentStacked"/>') && axisOf(bars, 'valAx').includes('formatCode="0%"'));
+  // Left to itself it reads left to right, with its legend under it.
+  assert.ok(build(hebrew, {}, 'rtl').includes('<c:legendPos val="b"/>'));
+});
+
+test('a stack a chart cannot be drawn with is told by a warning with a code, in Hebrew too, and stops no deck', () => {
+  const template = loadTemplate(pptx, manifest);
+  const check = (chart: unknown) => validateDeck(template, deckOf(slide(chart)));
+  const told = (chart: unknown) => check(chart).map((issue) => [issue.severity, issue.slot, issue.code, issue.message]);
+  assert.deepEqual(check({ ...riders, stack: 'sum' }), []);
+  assert.deepEqual(check({ ...riders, type: 'bar', stack: 'percent' }), []);
+  assert.deepEqual(check({ ...riders, stack: null }), []);
+  assert.deepEqual(told({ ...riders, type: 'line', stack: 'sum' }), [['warning', 'chart', 'chart-stack-kind', 'only a column or a bar chart is stacked; "stack" is ignored']]);
+  const one = { ...riders, series: riders.series.slice(0, 1) };
+  assert.deepEqual(told({ ...one, type: 'pie', stack: 'percent' }), [['warning', 'chart', 'chart-stack-kind', 'only a column or a bar chart is stacked; "stack" is ignored']]);
+  assert.deepEqual(told({ ...one, stack: 'sum' }), [['warning', 'chart', 'chart-stack-one-series', 'the chart has one series, so there is nothing to stack; "stack" is ignored']]);
+  const mixed = { ...riders, series: [riders.series[0], { name: 'Refunds', values: [-40, -20, -60] }] };
+  assert.deepEqual(told({ ...mixed, stack: 'percent' }), [['warning', 'chart', 'chart-stack-below-zero', 'a chart with a value below zero is not stacked to 100%; "stack" is ignored']]);
+  assert.deepEqual(told({ ...mixed, stack: 'sum' }), []);
+  assert.deepEqual(told({ ...riders, stack: 'stacked' }), [['warning', 'chart', 'chart-stack-unknown', 'chart stack "stacked" is not known and is ignored; use "sum" or "percent"']]);
+  assert.deepEqual(check({ ...riders, stack: true })[0]?.values, { stack: 'true' });
+
+  const hebrew = (chart: unknown) => formatIssue(check(chart)[0] as ReturnType<typeof check>[number], 'he');
+  assert.equal(hebrew({ ...riders, type: 'line', stack: 'sum' }), 'רק תרשים עמודות או תרשים פסים יכול להיות מוערם, ולכן "stack" לא נלקח בחשבון');
+  assert.equal(hebrew({ ...one, stack: 'sum' }), 'בתרשים יש סדרה אחת, ולכן אין מה לערום; "stack" לא נלקח בחשבון');
+  assert.equal(hebrew({ ...mixed, stack: 'percent' }), 'תרשים שיש בו ערך שלילי אינו יכול להיות מוערם ל-100%, ולכן "stack" לא נלקח בחשבון');
+  assert.equal(hebrew({ ...riders, stack: 'stacked' }), 'הערך ⁨"stacked"⁩ של "stack" בתרשים אינו מוכר ולא נלקח בחשבון; אפשר להשתמש ב-"sum" או ב-"percent"');
+
+  // The deck renders, and the chart is drawn side by side.
+  const chartOf = (chart: unknown) => strFromU8(unzipSync(renderDeck(template, deckOf(slide(chart))).pptx)['ppt/charts/chart1.xml'] as Uint8Array);
+  assert.ok(chartOf({ ...riders, type: 'line', stack: 'sum' }).includes('<c:lineChart><c:grouping val="standard"/>'));
+  assert.ok(chartOf({ ...mixed, stack: 'percent' }).includes('<c:grouping val="clustered"/>'));
+  assert.ok(chartOf({ ...riders, stack: 'stacked' }).includes('<c:grouping val="clustered"/>'));
+  // Rendered, a stacked chart knows its frame: the part too short for its number has none.
+  const drawn = chartOf({ ...riders, stack: 'sum' });
+  assert.ok(drawn.includes('<c:grouping val="stacked"/>') && drawn.includes('<c:dLbl><c:idx val="2"/><c:delete val="1"/></c:dLbl>'));
+});
+
+test('a stacked chart says so to a screen reader, in the language of the deck', () => {
+  const pair: ChartValue = { type: 'column', categories: ['A', 'B'], series: [{ name: 'In', values: [1, 2] }, { name: 'Out', values: [3, null] }] };
+  assert.equal(chartAlt({ ...pair, stack: 'sum' }), 'Stacked column chart. In: A 1, B 2. Out: A 3, B no value');
+  assert.equal(chartAlt({ ...pair, type: 'bar', stack: 'percent' }), '100% stacked bar chart. In: A 1, B 2. Out: A 3, B no value');
+  assert.equal(chartAlt({ ...pair, stack: 'percent' }, 'he', 'rtl'), 'תרשים עמודות מוערמות ל-100%. In: A 1, B 2. Out: A 3, B אין נתון');
+  assert.equal(chartAlt({ ...pair, type: 'bar', stack: 'sum' }, 'he-IL', 'rtl'), 'תרשים פסים מוערמים. In: A 1, B 2. Out: A 3, B אין נתון');
+  // A chart that is drawn side by side is named as it is drawn.
+  assert.equal(chartAlt({ ...pair, type: 'line', stack: 'sum' }), 'Line chart. In: A 1, B 2. Out: A 3, B no value');
+});
+
+// ---- On a slide the software lays out itself, where the place of a chart is known ------------
+
+const demo = loadTemplate(readFileSync(join(root, 'templates', 'demo.pptx')), JSON.parse(readFileSync(join(root, 'templates', 'demo.manifest.json'), 'utf8')) as TemplateManifest);
+const freeChart = (chart: ChartValue, extra: Partial<DeckSpec> = {}): string => {
+  const deck: DeckSpec = { version: 1, fields: { organizationDepartment: 'Riverbend' }, slides: [{ pattern: 'free', blocks: ['chart'], slots: { title: 'Rides', b1Chart: chart } }], ...extra };
+  const { pptx: file, warnings } = renderDeck(demo, deck, { layout: 'adaptive' });
+  assert.deepEqual(warnings, []);
+  return strFromU8(unzipSync(file)['ppt/charts/chart1.xml'] as Uint8Array);
+};
+const endOf = (xml: string) => Number(/<c:max val="([\d.]+)"\/>/.exec(axisOf(xml, 'valAx'))?.[1]);
+
+test('on a free slide the axis of a stacked chart reaches its largest total, and its numbers stand on its parts', () => {
+  const plain = freeChart(riders);
+  const sum = freeChart({ ...riders, stack: 'sum' });
+  // The largest value is 180, the largest total 150 + 90 + 45.
+  assert.ok(endOf(plain) < 285 && endOf(sum) >= 285, `${endOf(plain)} and ${endOf(sum)}`);
+  assert.ok(plain.includes('<c:dLblPos val="outEnd"/>') && !sum.includes('outEnd') && sum.includes('<c:dLblPos val="ctr"/>'));
+  // No room is kept over the columns for numbers that stand on them: the plot starts higher.
+  const top = (xml: string) => Number(/<c:plotArea><c:layout><c:manualLayout>(?:(?!<\/c:manualLayout>).)*<c:y val="([\d.]+)"\/>/.exec(xml)?.[1]);
+  assert.ok(top(sum) < top(plain), `${top(sum)} and ${top(plain)}`);
+
+  const percent = freeChart({ ...riders, type: 'bar', stack: 'percent' });
+  const shares = axisOf(percent, 'valAx');
+  assert.ok(shares.includes('<c:max val="1"/><c:min val="0"/>') && shares.includes('formatCode="0%"') && /<c:majorUnit val="0\.(?:25|5)"\/>/.test(shares), shares);
+  // The numbers on the parts are the values the deck gave.
+  assert.ok(seriesOf(percent)[0]?.includes('<c:numFmt formatCode="#,##0" sourceLinked="0"/>'));
+
+  // A stack of amounts writes its parts and its axis alike: in millions where a total is a million.
+  const income: ChartValue = { type: 'column', categories: ['North', 'South'], series: [{ name: 'Loans', values: [820000, 640000] }, { name: 'Deposits', values: [560000, 720000] }] };
+  const millions = freeChart({ ...income, stack: 'sum' });
+  assert.ok(seriesOf(millions)[0]?.includes(',,&quot;M&quot;') && axisOf(millions, 'valAx').includes(',,&quot;M&quot;') && endOf(millions) >= 1380000);
+  assert.ok(!freeChart(income).includes(',,&quot;M&quot;'), 'side by side, no value is a million');
+
+  // Right to left: the same chart from the right, its legend upright at the left.
+  const mirrored = freeChart({ ...riders, stack: 'sum' }, { direction: 'rtl', chartDirection: 'rtl', language: 'he' });
+  assert.ok(mirrored.includes('<c:grouping val="stacked"/>') && mirrored.includes('<c:legendPos val="l"/>') && /<c:catAx>(?:(?!<\/c:catAx>).)*<c:orientation val="maxMin"\/>/.test(mirrored));
+});
+
+test('small stacked charts keep their value axis, which says their totals, and show no numbers', () => {
+  const four = Array.from({ length: 4 }, (_, at): ChartValue => ({ ...riders, series: riders.series.slice(0, 2), type: at % 2 ? 'bar' : 'column', stack: at < 2 ? 'sum' : 'percent' }));
+  const deck: DeckSpec = { version: 1, fields: { organizationDepartment: 'Riverbend' }, slides: [{ pattern: 'free', blocks: ['chart', 'chart', 'chart', 'chart'], slots: { title: 'Rides', ...Object.fromEntries(four.map((chart, at) => [`b${at + 1}Chart`, chart])) } }] };
+  const { pptx: file, warnings } = renderDeck(demo, deck, { layout: 'adaptive' });
+  assert.deepEqual(warnings, []);
+  for (const number of [1, 2, 3, 4]) {
+    const xml = strFromU8(unzipSync(file)[`ppt/charts/chart${number}.xml`] as Uint8Array);
+    assert.ok(/Stacked"\/>|stacked"\/>/.test(xml) && !xml.includes('<c:showVal val="1"/>'), `chart ${number}`);
+    assert.ok(axisOf(xml, 'valAx').includes('<c:delete val="0"/>') && axisOf(xml, 'valAx').includes('<c:majorUnit '), `chart ${number} has its axis`);
+  }
+});
+
+// ---- A model is asked whether a chart is stacked, and what it says is kept where it can be drawn --
+
+function scripted(...answers: unknown[]): { llm: LlmProvider; requests: JsonRequest[] } {
+  const requests: JsonRequest[] = [];
+  return {
+    requests,
+    llm: {
+      async generateJson(request) {
+        requests.push(request);
+        return answers.shift();
+      },
+    },
+  };
+}
+
+test('the writer is asked for a stack, with "none" for a chart side by side, and the deck keeps what can be drawn', async () => {
+  const template = loadTemplate(pptx, manifest);
+  const brief = { prompt: 'Members 120, 150, 180; day passes 80, 90, 60; tourists 30, 45, 4, in 2023 to 2025.', language: 'en', imageDensity: 'none' as const };
+  const outline = { title: 'T', slides: [{ pattern: 'chart', purpose: 'Rides by kind of rider' }] };
+  const written = async (chart: unknown) => {
+    const { llm, requests } = scripted(outline, { s1: { title: 'Rides', chart } });
+    const { deck, warnings } = await planDeck(template, brief, { llm });
+    return { chart: deck.slides[0]?.slots.chart as ChartValue, warnings, requests };
+  };
+  const { format: _format, ...asked } = { ...riders, format: 'number' };
+  const sum = await written({ ...asked, format: 'number', stack: 'sum' });
+  const schema = (sum.requests[1]?.schema as { properties: { s1: { properties: { chart: { properties: Record<string, { enum?: string[]; description?: string }>; required: string[] } } } } }).properties.s1.properties.chart;
+  assert.deepEqual(schema.properties.stack?.enum, ['none', 'sum', 'percent']);
+  assert.match(schema.properties.stack?.description ?? '', /^For a column or bar chart of two series or more\. none: .* sum: .* percent: stacked to 100%/);
+  assert.ok(schema.required.includes('stack'));
+  assert.deepEqual(sum.chart, { ...riders, stack: 'sum' });
+  assert.deepEqual(sum.warnings, []);
+  assert.deepEqual((await written({ ...asked, format: 'percent', stack: 'percent' })).chart, { ...riders, format: 'percent', stack: 'percent' });
+  // "none", and anything that names no stack, is a chart without the field.
+  assert.deepEqual((await written({ ...asked, format: 'number', stack: 'none' })).chart, riders);
+  assert.deepEqual((await written({ ...asked, format: 'number' })).chart, riders);
+  // Asked of a line it is left out, and no warning is sent back for it.
+  const line = await written({ ...asked, type: 'line', format: 'number', stack: 'sum' });
+  assert.deepEqual([line.chart, line.warnings, line.requests.length], [{ ...riders, type: 'line' }, [], 2]);
+});
+
+test('the stacked fixture decks fit the demo template without a warning, in both directions', () => {
+  const decks = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'stacked-0.12.0.json'), 'utf8')) as Record<string, DeckSpec>;
+  assert.deepEqual(Object.keys(decks), ['stacked ltr', 'stacked rtl']);
+  for (const [name, deck] of Object.entries(decks)) {
+    assert.deepEqual(validateDeck(demo, deck, { layout: 'adaptive' }), [], name);
+    const files = unzipSync(renderDeck(demo, deck, { layout: 'adaptive' }).pptx);
+    const charts = Object.keys(files).filter((part) => /^ppt\/charts\/chart\d+\.xml$/.test(part)).map((part) => strFromU8(files[part] as Uint8Array));
+    assert.equal(charts.length, 6, name);
+    // Both kinds, as columns and as bars, on a layout of the template and on slides the software lays out.
+    for (const kind of ['<c:barDir val="col"/><c:grouping val="stacked"/>', '<c:barDir val="bar"/><c:grouping val="stacked"/>', '<c:barDir val="col"/><c:grouping val="percentStacked"/>', '<c:barDir val="bar"/><c:grouping val="percentStacked"/>']) {
+      assert.ok(charts.some((xml) => xml.includes(kind)), `${name}: ${kind}`);
+    }
+    const mirrored = charts.filter((xml) => /<c:catAx>(?:(?!<\/c:catAx>).)*<c:axPos val="r"\/>|<c:valAx>(?:(?!<\/c:valAx>).)*<c:axPos val="r"\/>/.test(xml)).length;
+    assert.equal(mirrored, name === 'stacked rtl' ? 6 : 0, name);
+  }
+});

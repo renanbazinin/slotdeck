@@ -2,7 +2,7 @@
 // a set of slides, turning its answer into slide specs, and sending drafts back for repair.
 import { validateDeck } from '../deck/validate.ts';
 import type { Issue, LayoutMode, ValidateOptions } from '../deck/validate.ts';
-import { FREE_PATTERN, isChartValue, isFreeSlide, isImageRef, isTableValue, toParagraphs } from '../deck/spec.ts';
+import { FREE_PATTERN, isChartValue, isFreeSlide, isImageRef, isTableValue, stackRefusal, toParagraphs } from '../deck/spec.ts';
 import type { DeckSpec, FreeArrange, FreeBlockKind, ImageRef, SlideSpec, SlotValue } from '../deck/spec.ts';
 import { FREE_PARTS, describeBlocks, freeContent, freeSlide, freeSlotName, freeSlots } from '../free/blocks.ts';
 import type { FreeBlockContent } from '../free/blocks.ts';
@@ -111,7 +111,7 @@ export function toSlide(pattern: UsablePattern, content: unknown, context: Catal
         .map((row) => header.map((_, index) => cleanText(row[index])));
       slots[planned.slot.name] = { header, rows };
     } else if (planned.mode === 'chart') {
-      const chart = (typeof value === 'object' ? value : {}) as { type?: unknown; categories?: unknown; series?: unknown; format?: unknown };
+      const chart = (typeof value === 'object' ? value : {}) as { type?: unknown; categories?: unknown; series?: unknown; format?: unknown; stack?: unknown };
       const type = chart.type === 'bar' || chart.type === 'line' || chart.type === 'pie' ? chart.type : 'column';
       const categories = (Array.isArray(chart.categories) ? chart.categories : []).map(cleanText);
       const series = (Array.isArray(chart.series) ? chart.series : []).map((entry) => {
@@ -122,7 +122,9 @@ export function toSlide(pattern: UsablePattern, content: unknown, context: Catal
         return { name: cleanText(item.name), values: values.filter((number) => number === null || Number.isFinite(number)) };
       });
       if (categories.length === 0 || series.length === 0) continue;
-      slots[planned.slot.name] = chart.format === 'percent' ? { type, categories, series, format: 'percent' } : { type, categories, series };
+      // A stack is kept where the chart can be drawn with it. Asked of a line, or of one series, it is left out: the chart is drawn side by side either way, and no warning is sent back for it.
+      const stack = (chart.stack === 'sum' || chart.stack === 'percent') && stackRefusal({ type, series, stack: chart.stack }) === undefined ? chart.stack : undefined;
+      slots[planned.slot.name] = { type, categories, series, ...(chart.format === 'percent' ? { format: 'percent' as const } : {}), ...(stack ? { stack } : {}) };
     } else if (planned.mode === 'photo') {
       if (typeof value !== 'object') continue;
       const photo = value as { prompt?: unknown; alt?: unknown; asset?: unknown };

@@ -1,8 +1,8 @@
 // Builds a native PowerPoint chart: the chart part, and the small Excel workbook that holds its
 // data so the chart can be edited with "Edit Data".
 import { strToU8, zipSync } from 'fflate';
-import { mix } from '../color/space.ts';
-import { knownValues } from '../deck/spec.ts';
+import { contrast, mix } from '../color/space.ts';
+import { knownValues, stackEnds, stackOf } from '../deck/spec.ts';
 import type { ChartValue } from '../deck/spec.ts';
 import { XML_HEADER, escapeXmlAttr } from '../pptx/xml.ts';
 import type { ChartSlotDef, Direction } from '../template/manifest.ts';
@@ -299,6 +299,25 @@ export interface ChartWriting {
   mirrored?: boolean;
   /** The deck's language, which names the language of a chart whose names are left to right (see {@link chartLanguage}). */
   language?: string;
+  /**
+   * The frame of the chart on its slide, in points, for a chart whose slot states no place
+   * (`slot.drawn`): a stacked chart leaves the number out of a part too short to hold it. Left
+   * out, every part of such a chart has its number.
+   */
+  frame?: { width: number; height: number };
+}
+
+/** The share of a stacked chart's frame that its plot takes along its values, where PowerPoint sets the plot itself: over the names of the categories and a legend, or beside the names. */
+const PLOT_SHARE = { column: 0.68, bar: 0.74 };
+
+/**
+ * The colour of a number that stands on a part of a stacked bar: the chart's own text colour
+ * where that reads on the part (`undefined`: nothing is stated for the number), and white or
+ * black otherwise, whichever reads better.
+ */
+export function numberOn(part: string, own: string | undefined): string | undefined {
+  if (contrast(hex(own ?? '000000'), hex(part)) >= 4.5) return undefined;
+  return contrast('FFFFFF', hex(part)) >= contrast('000000', hex(part)) ? 'FFFFFF' : '000000';
 }
 
 /** The chart part. `workbookRelId` is the relationship from the chart to its workbook; `direction` is the direction its text reads. */
@@ -309,11 +328,16 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   const lineColor = slot.lineColor ?? 'D9D9D9';
   const percent = chart.format === 'percent';
   const values = knownValues(chart);
+  // The series of a stacked chart stand on each other: its axis is read by where its stacks end.
+  const stack = stackOf(chart);
+  const ends = stack ? stackEnds(chart) : [];
+  const totals = ends.flatMap((each) => [each.up, each.down]).filter((total) => total !== 0);
   const mirrored = writing.mirrored === true && chart.type !== 'pie';
   // A chart in English is marked as it always was: at the end of its paragraph only.
   const tag = chartLanguage(chart, direction, writing.language);
   const ownTag = tag === 'en-US' ? '' : ` lang="${escapeXmlAttr(tag)}"`;
-  const look = drawn ? (drawn.look ?? numberLook(values, percent)) : undefined;
+  // A stack of amounts writes its parts and its axis alike: in millions where a total is a million.
+  const look = drawn ? (drawn.look ?? numberLook(stack === 'sum' ? [...values, ...totals] : values, percent)) : undefined;
   const format = look ? formatCode(look) : percent ? '0"%"' : 'General';
   const range = ranges(chart);
   const several = chart.series.length > 1;
@@ -348,9 +372,12 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   const below = values.some((value) => value < 0);
   const end = drawn?.axis;
   const valueShown = drawn && !spark ? `<c:delete val="${drawn.valueAxis === false ? 1 : 0}"/>` : shown;
-  const scaling = end ? `<c:max val="${end.max}"/><c:min val="${end.min ?? 0}"/>` : zeroBased ? '<c:min val="0"/>' : '';
+  // A stack to 100% has an axis of shares, whatever its values are: from nothing to the whole, in quarters where it is left to itself.
+  const whole = stack === 'percent';
+  const scaling = end ? `<c:max val="${end.max}"/><c:min val="${end.min ?? 0}"/>` : whole ? '<c:max val="1"/><c:min val="0"/>' : zeroBased ? '<c:min val="0"/>' : '';
+  const majorUnit = end?.step !== undefined ? end.step : whole && !end ? 0.25 : undefined;
   const stepDecimals = look && end?.step !== undefined ? ([0, 1, 2, 3].find((decimals) => exactAt((end.step as number) / look.divisor, decimals)) ?? 2) : undefined;
-  const axisFormat = look ? formatCode(look, Math.max(stepDecimals ?? look.decimals, 0), true) : format;
+  const axisFormat = whole ? '0%' : look ? formatCode(look, Math.max(stepDecimals ?? look.decimals, 0), true) : format;
   const upright = `<c:txPr><a:bodyPr rot="0" vert="horz"/><a:lstStyle/><a:p><a:pPr${direction === 'rtl' ? ' rtl="1"' : ''}><a:defRPr${ownTag}/></a:pPr><a:endParaRPr lang="${escapeXmlAttr(tag)}"/></a:p></c:txPr>`;
   // A chart whose slide shows one legend for all its charts draws none of its own.
   const ownLegend = !spark && drawn?.legend !== false && (several || chart.type === 'pie');
@@ -368,9 +395,10 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
           horizontal: chart.type === 'bar',
           size,
           names: chart.categories.reduce((most, category) => Math.max(most, category.length), 1),
-          // The longest label of the axis: of those the plan gave it, and a character more than the longest value where PowerPoint picks them.
-          axis: drawn.valueAxis !== false ? (end ? widestOf(axisLabels(end), stepDecimals) : widestOf(values) + 1) : undefined,
-          numbers: numbers && chart.type !== 'line' ? widestOf(values) : undefined,
+          // The longest label of the axis: of those the plan gave it, and a character more than the longest value where PowerPoint picks them. Of shares it is "100%".
+          axis: drawn.valueAxis !== false ? (whole ? 4 : end ? widestOf(axisLabels(end), stepDecimals) : widestOf(stack ? totals : values) + 1) : undefined,
+          // The numbers of a stack stand on its parts, and take no room beyond the bars.
+          numbers: numbers && chart.type !== 'line' && !stack ? widestOf(values) : undefined,
           legend: ownLegend && !sideLegend,
         })
       : undefined;
@@ -395,11 +423,11 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
    */
   const axes = (horizontal: boolean) =>
     `<c:catAx><c:axId val="${categoryAxisId}"/><c:scaling><c:orientation val="${horizontal || mirrored ? 'maxMin' : 'minMax'}"/></c:scaling>` +
-    `${shown}<c:axPos val="${horizontal ? (mirrored ? 'r' : 'l') : 'b'}"/><c:numFmt formatCode="General" sourceLinked="0"/>${drawn ? `${axisTicks}<c:tickLblPos val="${below ? 'low' : 'nextTo'}"/>` : axisText}${axisLine}${drawn ? upright : ''}` +
+    `${shown}<c:axPos val="${horizontal ? (mirrored ? 'r' : 'l') : 'b'}"/><c:numFmt formatCode="General" sourceLinked="0"/>${drawn || (stack && below) ? `${axisTicks}<c:tickLblPos val="${below ? 'low' : 'nextTo'}"/>` : axisText}${axisLine}${drawn ? upright : ''}` +
     `<c:crossAx val="${valueAxisId}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>${drawn ? `<c:tickLblSkip val="${skip(horizontal)}"/>` : ''}<c:noMultiLvlLbl val="0"/></c:catAx>` +
     `<c:valAx><c:axId val="${valueAxisId}"/><c:scaling><c:orientation val="${horizontal && mirrored ? 'maxMin' : 'minMax'}"/>${scaling}</c:scaling>` +
     `${valueShown}<c:axPos val="${horizontal ? 'b' : mirrored ? 'r' : 'l'}"/>${gridlines}<c:numFmt formatCode="${escapeXmlAttr(axisFormat)}" sourceLinked="0"/>${axisText}` +
-    `<c:spPr>${noLine}</c:spPr><c:crossAx val="${categoryAxisId}"/><c:crosses val="${horizontal ? 'max' : 'autoZero'}"/><c:crossBetween val="between"/>${end?.step !== undefined ? `<c:majorUnit val="${end.step}"/>` : ''}</c:valAx>`;
+    `<c:spPr>${noLine}</c:spPr><c:crossAx val="${categoryAxisId}"/><c:crosses val="${horizontal ? 'max' : 'autoZero'}"/><c:crossBetween val="between"/>${majorUnit !== undefined ? `<c:majorUnit val="${majorUnit}"/>` : ''}</c:valAx>`;
   const axisIds = `<c:axId val="${categoryAxisId}"/><c:axId val="${valueAxisId}"/>`;
   /**
    * The space between two groups of bars, as a share of a bar's width. Where the place is known
@@ -407,12 +435,14 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
    * horizontal bar is at most 2.6 times as thick as the chart's text is high.
    */
   const gapWidth = (horizontal: boolean): number => {
-    const usual = spark ? 40 : several ? 80 : 60;
+    // The parts of a stack share one bar: a category has one bar, as in a chart of one series.
+    const beside = stack ? 1 : chart.series.length;
+    const usual = spark ? 40 : beside > 1 ? 80 : 60;
     if (!drawn || spark) return usual;
     const count = Math.max(1, chart.categories.length);
     const along = horizontal ? 0.8 * drawn.height : 0.9 * drawn.width;
     const thickest = horizontal ? 2.6 * size : 0.11 * along;
-    return Math.min(300, Math.max(usual, Math.ceil(100 * (along / (count * thickest) - chart.series.length))));
+    return Math.min(300, Math.max(usual, Math.ceil(100 * (along / (count * thickest) - beside))));
   };
 
   let plot: string;
@@ -435,12 +465,51 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
     plot = `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${dataLabels(format, 'none')}<c:marker val="${spark ? 0 : 1}"/>${axisIds}</c:lineChart>${axes(false)}`;
   } else {
     const horizontal = chart.type === 'bar';
+    /**
+     * The numbers of one series of a stacked chart: each in the middle of its part, in a colour
+     * that reads on it, and none on a part too short to hold its number, nor on a part of nothing.
+     * How long a part is drawn follows from the plot and its axis where the chart's place is
+     * known, and from its frame where PowerPoint sets them (`writing.frame`).
+     */
+    const stackNumbers = (index: number): string => {
+      if (!stack || !numbers) return '';
+      const frame = drawn ? { width: drawn.width, height: drawn.height } : writing.frame;
+      const share = horizontal ? PLOT_SHARE.bar : PLOT_SHARE.column;
+      const across = !frame ? undefined : margins ? (horizontal ? frame.width - margins.left - margins.right : frame.height - margins.top - margins.bottom) : share * (horizontal ? frame.width : frame.height);
+      // The length of the axis, in the unit of the values: as it is given, or about as PowerPoint rounds it.
+      const low = ends.reduce((least, each) => Math.min(least, each.down), 0);
+      const high = ends.reduce((most, each) => Math.max(most, each.up), 0);
+      const guess = roundSpan(low, high, { steps: 4 });
+      const span = end ? end.max - (end.min ?? 0) : guess.max - guess.min;
+      const written = (value: number) => (look ? shownAs(value, look) : `${value}${percent ? '%' : ''}`);
+      const without = (chart.series[index]?.values ?? [])
+        .flatMap((value, at) => {
+          if (typeof value !== 'number') return [];
+          if (value === 0) return [at];
+          if (across === undefined || !(across > 0)) return [];
+          const each = ends[at] as { up: number; down: number };
+          const part = whole ? Math.abs(value) / (each.up - each.down) : span > 0 ? Math.abs(value) / span : 1;
+          const needs = horizontal ? (written(value).length * 0.55 + 0.5) * size : 1.25 * size;
+          return part * across < needs ? [at] : [];
+        })
+        .map((at) => `<c:dLbl><c:idx val="${at}"/><c:delete val="1"/></c:dLbl>`)
+        .join('');
+      const tone = numberOn(color(index), slot.text?.color);
+      // A number reads left to right whatever the chart reads: in a paragraph set right to left PowerPoint writes -60 as "60-".
+      const inked = tone ? `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr${ownTag}>${fill(tone)}</a:defRPr></a:pPr><a:endParaRPr lang="${escapeXmlAttr(tag)}"/></a:p></c:txPr>` : '';
+      return (
+        `<c:dLbls>${without}<c:numFmt formatCode="${escapeXmlAttr(format)}" sourceLinked="0"/><c:spPr><a:noFill/>${noLine}</c:spPr>${inked}<c:dLblPos val="ctr"/>` +
+        `<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>`
+      );
+    };
     const series = chart.series
-      .map((_, index) => `<c:ser>${seriesHead(index)}<c:spPr>${fill(color(index))}</c:spPr><c:invertIfNegative val="0"/>${seriesData(index)}</c:ser>`)
+      .map((_, index) => `<c:ser>${seriesHead(index)}<c:spPr>${fill(color(index))}</c:spPr><c:invertIfNegative val="0"/>${stackNumbers(index)}${seriesData(index)}</c:ser>`)
       .join('');
+    // Each series of a stack states its own numbers, in a colour that reads on it: the chart states none for them all.
+    const grouping = stack === 'percent' ? 'percentStacked' : stack === 'sum' ? 'stacked' : 'clustered';
     plot =
-      `<c:barChart><c:barDir val="${horizontal ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${series}` +
-      `${dataLabels(format, numbers ? 'value' : 'none', 'outEnd')}<c:gapWidth val="${gapWidth(horizontal)}"/>${axisIds}</c:barChart>${axes(horizontal)}`;
+      `<c:barChart><c:barDir val="${horizontal ? 'bar' : 'col'}"/><c:grouping val="${grouping}"/><c:varyColors val="0"/>${series}` +
+      `${stack ? dataLabels(format, 'none') : dataLabels(format, numbers ? 'value' : 'none', 'outEnd')}<c:gapWidth val="${gapWidth(horizontal)}"/>${stack ? '<c:overlap val="100"/>' : ''}${axisIds}</c:barChart>${axes(horizontal)}`;
   }
 
   const share = (value: number) => Math.round(value * 10000) / 10000;

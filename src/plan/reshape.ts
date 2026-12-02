@@ -3,7 +3,7 @@
 // the slide as it was. A part that stays is carried over by code, under its new number, and no
 // model is shown its content or asked for it again: the numbers of a chart cannot drift because
 // another chart was added beside it.
-import { FREE_PATTERN, isChartValue, isImageRef, isTableValue, toParagraphs } from '../deck/spec.ts';
+import { FREE_PATTERN, isChartValue, isImageRef, isTableValue, stackOf, toParagraphs } from '../deck/spec.ts';
 import type { FreeArrange, FreeBlockKind, SlideSpec, SlotValue } from '../deck/spec.ts';
 import { FREE_PARTS, freeSlotName, isFreeBlockKind } from '../free/blocks.ts';
 import type { FreePart } from '../free/blocks.ts';
@@ -50,7 +50,8 @@ function said(part: FreePart, value: SlotValue | undefined, named = true): strin
     if (!isChartValue(value)) return undefined;
     const names = value.series.map((series) => String(series?.name ?? '').trim()).filter(Boolean).join(', ');
     const series = !named && names ? `, series ${JSON.stringify(cut(names))}` : value.series.length > 1 ? `, ${value.series.length} series` : '';
-    return `(${value.type}, ${some(value.categories.length, 'category', 'categories')}${series})`;
+    const stack = stackOf(value);
+    return `(${stack === 'percent' ? '100% stacked ' : stack ? 'stacked ' : ''}${value.type}, ${some(value.categories.length, 'category', 'categories')}${series})`;
   }
   if (part.holds === 'table') return isTableValue(value) ? `(${some(value.header.length, 'column', 'columns')}, ${some(value.rows.length, 'row', 'rows')})` : undefined;
   if (!isImageRef(value)) return undefined;

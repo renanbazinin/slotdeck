@@ -360,9 +360,15 @@ and counts as crowded.
   larger one where that keeps them readable: on the demo template up to fifteen charts over a bottom line
   keep their names and numbers (twelve stand four by three), and sixteen or more are bare. The detail
   follows from the place alone, so a slot says the same of its chart before and after the chart is written.
+- **A stacked chart** (`stack`, from 0.12.0) has a value axis that ends at its largest total, or runs from 0%
+  to 100%. Its numbers stand on the parts of its bars, so no room is kept for numbers beyond the bars, and they
+  are written where every column is wide enough for the widest of them. A small stacked chart keeps its value
+  axis, which says its totals, and shows no numbers. Stacked charts are like charts only among charts with the
+  same stack.
 - **Numbers at the bars in place of a value axis is decided once for the slide.** Every small bar and column
-  chart has its numbers at the bars where each of them has room for them and no small line chart stands among
-  them (a line carries no numbers), and none has them otherwise: one slide never shows small charts with
+  chart has its numbers at the bars where each of them has room for them and no small line chart or stacked
+  chart stands among them (a line carries no numbers, and a small stack keeps its axis), and none has them
+  otherwise: one slide never shows small charts with
   numbers and no axis beside small charts with an axis and no numbers. A small chart gives the axis up for its
   numbers; one with a value under nothing keeps its axis. A full chart always keeps its axis, so numbers are an
   addition to it: like full charts have them where every one of them has room for them, whatever an unlike

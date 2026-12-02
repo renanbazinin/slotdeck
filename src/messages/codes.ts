@@ -42,6 +42,14 @@ export interface IssueValues {
   'chart-over-series': { series: number; most: number };
   /** `format` is the value as the deck gave it, in JSON. */
   'chart-format-unknown': { format: string };
+  /** `stack` is the value as the deck gave it, in JSON. From 0.12.0, as the three below. */
+  'chart-stack-unknown': { stack: string };
+  /** A stack asked of a line or a pie: the chart is drawn without it. */
+  'chart-stack-kind': Record<string, never>;
+  /** A stack asked of a chart of one series. */
+  'chart-stack-one-series': Record<string, never>;
+  /** A stack to 100% asked of a chart with a value under nothing. */
+  'chart-stack-below-zero': Record<string, never>;
   /** `numbers` are the values, joined with ", ". */
   'chart-values-unstated': { numbers: string; count: number };
   /** Contact details and figures in a text that the brief does not give, as they stand on the slide. */
@@ -129,6 +137,10 @@ export const ISSUE_CODES: readonly IssueCode[] = [
   'chart-over-categories',
   'chart-over-series',
   'chart-format-unknown',
+  'chart-stack-unknown',
+  'chart-stack-kind',
+  'chart-stack-one-series',
+  'chart-stack-below-zero',
   'chart-values-unstated',
   'text-details-unstated',
   'word-wider-than-line',

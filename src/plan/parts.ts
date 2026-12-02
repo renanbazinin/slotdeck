@@ -9,7 +9,7 @@ import type { FreeBlockKind, SlotValue } from '../deck/spec.ts';
 import { describeBlocks } from '../free/blocks.ts';
 import type { JsonSchema } from '../llm/provider.ts';
 import { textBudget } from '../template/manifest.ts';
-import { CHART_FORMAT_NOTE, CHART_RULE, CHART_TYPE_NOTE, PHOTO_ALT_NOTE, PHOTO_ASSET_NOTE, PHOTO_PROMPT_NOTE, budgetScale, slotNote } from './catalog.ts';
+import { CHART_FORMAT_NOTE, CHART_RULE, CHART_STACKS, CHART_STACK_NOTE, CHART_TYPE_NOTE, PHOTO_ALT_NOTE, PHOTO_ASSET_NOTE, PHOTO_PROMPT_NOTE, budgetScale, slotNote } from './catalog.ts';
 import type { CatalogContext, PlannedSlot } from './catalog.ts';
 import type { WriteJob } from './write.ts';
 
@@ -350,6 +350,7 @@ function runSchema(job: FreeJob, run: PartRun, byPart: ReturnType<typeof slotsBy
         if (single) {
           properties.values = { type: 'array', items: { type: 'number' }, description: 'One number per category, in category order' };
         } else {
+          properties.stack = { type: 'string', enum: [...CHART_STACKS], description: CHART_STACK_NOTE };
           properties.series = {
             type: 'array',
             description: 'One or more series. A pie takes exactly one.',
@@ -462,7 +463,7 @@ function asItem(name: string, planned: PlannedSlot, value: SlotValue, single: bo
       return isTableValue(value) ? { header: value.header, rows: value.rows } : {};
     case 'chart':
       if (!isChartValue(value)) return {};
-      return { type: value.type, categories: value.categories, format: value.format ?? 'number', ...(single ? { values: value.series[0]?.values ?? [] } : { series: value.series }) };
+      return { type: value.type, categories: value.categories, format: value.format ?? 'number', ...(single ? { values: value.series[0]?.values ?? [] } : { series: value.series, stack: value.stack ?? 'none' }) };
   }
 }
 
@@ -650,7 +651,7 @@ export function readRange(job: FreeJob, range: PartRange, answer: unknown, conte
             break;
           case 'chart':
             // One list of numbers is one series, named by the chart's caption where it has one.
-            read.values[name] = { type: item.type, categories: item.categories, format: item.format, series: Array.isArray(item.series) ? item.series : [{ name: some(item.caption) ? item.caption : '', values: item.values }] };
+            read.values[name] = { type: item.type, categories: item.categories, format: item.format, stack: item.stack, series: Array.isArray(item.series) ? item.series : [{ name: some(item.caption) ? item.caption : '', values: item.values }] };
             break;
         }
       }

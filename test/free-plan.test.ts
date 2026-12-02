@@ -672,8 +672,9 @@ test('a free slide of many parts is written by a call of its own, as arrays of l
   const charts = schema.properties.r01 as Schema;
   // What the array says of its charts is what their slot says, each thing once: what the part is for, then its limits, then the rule of every chart.
   assert.match(charts.description ?? '', /^Exactly 12 charts: parts 1 to 12\. A small chart\. When the brief gives no numbers for it, leave it empty\. at most \d+ categories, at most 2 series\. A chart of numbers the brief states\. Use only those numbers: never estimate, interpolate or invent a value to complete a series\.$/);
-  assert.deepEqual(Object.keys(charts.items?.properties ?? {}), ['block', 'caption', 'categories', 'format', 'series', 'type']);
-  assert.deepEqual(charts.items?.required, ['block', 'caption', 'categories', 'format', 'series', 'type']);
+  // From 0.12.0 a chart that may hold several series is asked whether it is stacked, with "none" for one that is not.
+  assert.deepEqual(Object.keys(charts.items?.properties ?? {}), ['block', 'caption', 'categories', 'format', 'series', 'stack', 'type']);
+  assert.deepEqual(charts.items?.required, ['block', 'caption', 'categories', 'format', 'series', 'stack', 'type']);
   assert.deepEqual(charts.items?.properties.block, { type: 'integer', description: 'The number of the part this item is, counting every part of the slide from 1.' });
   assert.deepEqual(Object.keys(charts.items?.properties.series?.items?.properties ?? {}), ['name', 'values']);
   assert.match(charts.items?.properties.caption?.description ?? '', /^What it shows, in a few words\. Give one to every chart of the slide, or to none\. at most \d+ characters\. "" for none$/);
@@ -1791,8 +1792,8 @@ test('charts that hold several series keep them when a slide of many charts is w
     'Exactly 20 charts: parts 21 to 40. A small chart. When the brief gives no numbers for it, leave it empty. at most 12 categories, at most 2 series. ' +
       'A chart of numbers the brief states. Use only those numbers: never estimate, interpolate or invent a value to complete a series.',
   );
-  for (const call of two.calls) assert.deepEqual(itemsOf(call), ['block', 'caption', 'categories', 'format', 'series', 'type']);
-  assert.ok(promptOf(two.calls[0]).includes(`\nCurrent content: {"r01":[{"block":1,"caption":"Store 1","categories":["Q1","Q2","Q3","Q4"],"format":"number","series":${JSON.stringify(pair().series)},"type":"column"},`));
+  for (const call of two.calls) assert.deepEqual(itemsOf(call), ['block', 'caption', 'categories', 'format', 'series', 'stack', 'type']);
+  assert.ok(promptOf(two.calls[0]).includes(`\nCurrent content: {"r01":[{"block":1,"caption":"Store 1","categories":["Q1","Q2","Q3","Q4"],"format":"number","series":${JSON.stringify(pair().series)},"stack":"none","type":"column"},`));
   for (const number of range(1, 60)) assert.deepEqual(two.after.slots[`b${number}Chart`], pair(), `chart ${number}`);
   assert.deepEqual(two.warnings.filter((issue) => issue.slide === undefined && /part/.test(issue.message)), []);
   // The deck is told what any check of it tells, before the change as after: a chart of this size reads well with one

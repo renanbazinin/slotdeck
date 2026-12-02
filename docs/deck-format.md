@@ -222,8 +222,41 @@ A `ChartValue`, which becomes a native PowerPoint chart that can be changed with
 | `categories` | string[] | yes | Labels along the axis, or the names of the pie slices. At least one. |
 | `series` | `{ name, values }[]` | yes | At least one. Each `values` array must have exactly one number per category, or `null` for a value that is not known. A pie takes exactly one series. |
 | `format` | `"number"` or `"percent"` | no | `percent` shows values with a percent sign (45 is shown as 45%). Any other value is ignored with a warning. |
+| `stack` | `"sum"` or `"percent"` | no | From 0.12.0. Sets the series of a `column` or `bar` chart on each other: see "Stacked charts" below. Left out, the series stand side by side. Any other value is ignored with a warning. |
 
 Bars start at zero. Colours and fonts come from the manifest.
+
+**Stacked charts.** From 0.12.0 a `column` or `bar` chart of two series or more can stack its series, where
+they are parts of one whole:
+
+```json
+"chart": {
+  "type": "column",
+  "categories": ["2023", "2024", "2025"],
+  "series": [
+    { "name": "Members", "values": [120, 150, 180] },
+    { "name": "Day passes", "values": [80, 90, 60] }
+  ],
+  "stack": "sum"
+}
+```
+
+- `"sum"` sets the values on each other: each bar is as long as its total, and its parts show what the total is
+  made of. A value under nothing is stacked under the axis, as PowerPoint stacks it.
+- `"percent"` stacks each bar to 100%: the value axis reads 0% to 100%, and the bars show how each total
+  divides. The data stays the values the deck gave, in the chart and in Edit Data.
+- The number of a part stands in its middle, in white or black where the chart's own text colour does not read
+  on the part's colour. It is the value the deck gave, at 100% too: give shares with `"format": "percent"` to
+  have the parts read 52%. A part too short for its number has none, and a small chart shows none, as any
+  small chart. No totals are written over the bars: the value axis says them.
+- A value that is not known (`null`) has no part and no number, as in any chart. At 100% its bar is divided
+  among the values that are known.
+- A chart that reads right to left starts its bars at the right, as any chart there. Its legend stands upright
+  at the left; for stacked columns PowerPoint lists it from the top part down, as the parts stand.
+- A chart that cannot be drawn so is drawn as it is without `stack`, and `validateDeck` says why in a warning:
+  a `line` or a `pie` (`chart-stack-kind`), a chart of one series (`chart-stack-one-series`), `"percent"` with
+  a value under nothing (`chart-stack-below-zero`), a value other than the two (`chart-stack-unknown`). None of
+  them stops a deck.
 
 A value that is not known is `null`: the chart leaves a gap there (no bar, no point on a line, an empty cell in
 Edit Data), where a 0 would tell the reader it was nothing. A chart needs at least one value that is known. Before
@@ -231,7 +264,7 @@ Edit Data), where a 0 would tell the reader it was nothing. A chart needs at lea
 
 The chart's frame carries alternative text that says its kind and its values, such as "Column chart of Revenue:
 Q1 12, Q2 15, Q3 19", in Hebrew for a deck in Hebrew that reads right to left. From 0.7.0; before, it named the
-kind and the series only.
+kind and the series only. A stacked chart is named so: "Stacked column chart", "100% stacked bar chart".
 
 ### Leaving a slot out
 
