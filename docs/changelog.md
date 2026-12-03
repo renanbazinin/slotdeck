@@ -62,8 +62,9 @@ and a chart without the new field renders as before.
   0.12.0, and warn that their texts are too long there.
 - On one of the template's own chart layouts PowerPoint sets the lines' axis itself, and its labels do not
   stand on the columns' gridlines.
-- Each milestone of a timeline is at least as high as a milestone in a row, so three of them leave some room
-  under their texts.
+- Each milestone of a timeline is at least as high as a milestone in a row. Three of them leave some room
+  under their texts, and six are set at about two thirds of their size: texts of 9.5 pt where the template's
+  are 14 pt.
 
 ## 0.12.0
 
