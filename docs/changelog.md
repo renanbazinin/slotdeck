@@ -22,14 +22,14 @@ before: no stored manifest and no stored deck changes, and a deck renders as it 
     column as wide as the widest number of the chart, a horizontal bar as thick as its text is high. A number
     wider than its column would lose its ends, white on the page. On a slide that reads right to left the
     legend stands at the side and takes its width from the columns. On one of the template's own chart
-    layouts the names under the columns must also lie flat beside each other, and a legend under the plot is
-    counted at as many lines as it runs to: where names are set on a slant, PowerPoint's plot is up to half as
-    high as counted. There eight columns of numbers in the millions have none; on a slide the software lays
-    out they are written 1.88M, and kept.
+    layouts the names under the columns must also lie flat beside each other, and a legend under the plot
+    must hold in one line: where names are set on a slant, PowerPoint's plot is up to half as high as counted.
+    There eight columns of numbers in the millions have none; on a slide the software lays out they are
+    written 1.88M, and kept.
   - At 100% the value axis reads 0% to 100%, and the numbers on the parts are still the values the deck gave,
     as PowerPoint writes them. The data in the file is the deck's own, so Edit Data shows the same numbers,
     and the slide states no number the deck did not. A deck that gives shares with `"format": "percent"` has
-    parts that read 52%, and 55.5% where a share has a decimal.
+    parts that read 52%.
   - Values that are percentages (`"format": "percent"`) are stacked to 100% only where they add up to 100 in
     every category, give or take the half point each may have been rounded by. Where they do not, the stack
     is refused and the chart is drawn side by side, with a warning: stacked to 100%, a part that says 50%
@@ -84,7 +84,8 @@ before: no stored manifest and no stored deck changes, and a deck renders as it 
   numbers that its columns would just have held (all of them, where its names do not lie flat), and a part
   without a number it would just have held.
 - Numbers on such a layout are written as they are given ("1880000"), as before 0.12.0; on a slide the
-  software lays out they are written with thousands apart, or in millions.
+  software lays out they are written with thousands apart, or in millions. Shares with a decimal are written
+  whole there (55.5% as 56%), as before 0.12.0.
 
 ## 0.11.1
 

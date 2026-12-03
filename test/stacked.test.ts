@@ -150,17 +150,6 @@ test('the numbers of a stack stand on its parts, in a colour that reads there, a
   assert.ok(!buildChartXml({ ...riders, stack: 'sum' }, { ...slot, detail: 'compact' }, 'rId1').includes('<c:showVal val="1"/>'));
 });
 
-test('on a chart slot, shares a stack shows keep their decimals, and a chart side by side is written as before', () => {
-  const shares: ChartValue = { type: 'column', categories: ['2023', '2024', '2025'], format: 'percent', series: [{ name: 'Web', values: [55.5, 52.5, 48.5] }, { name: 'App', values: [44.5, 47.5, 51.5] }] };
-  const labels = (xml: string) => /<c:ser>(?:(?!<\/c:ser>).)*?<c:dLbls>(?:(?!<\/c:dLbls>).)*?<c:numFmt formatCode="([^"]*)"/.exec(xml)?.[1];
-  // Written with no decimals, 55.5% and 44.5% read 56% and 45%: one whole of 101%.
-  assert.equal(labels(build({ ...shares, stack: 'percent' })), '0.0&quot;%&quot;');
-  assert.ok(build({ ...shares, stack: 'sum' }).includes('<c:formatCode>0.0"%"</c:formatCode>'));
-  // Whole shares, and a chart side by side, are written as they always were.
-  assert.equal(labels(build({ ...shares, series: [{ name: 'Web', values: [55, 52, 48] }, { name: 'App', values: [45, 48, 52] }], stack: 'percent' })), '0&quot;%&quot;');
-  assert.ok(build(shares).includes('<c:formatCode>0"%"</c:formatCode>') && !build(shares).includes('0.0'));
-});
-
 test('on a chart slot, names that do not lie flat under the columns, and a legend over several lines, leave a stack without numbers where they would not fit', () => {
   const frame = { width: 504, height: 329 };
   const numbered = (xml: string) => xml.includes('<c:showVal val="1"/>');
@@ -176,15 +165,12 @@ test('on a chart slot, names that do not lie flat under the columns, and a legen
   assert.ok(!numbered(build(chartOf(long, ['Loans', 'Deposits', 'Fees'], values), { frame, mirrored: true }, 'rtl')));
   // Horizontal bars set their names beside them, where they take what they need: they keep their numbers.
   assert.ok(numbered(build({ ...chartOf(long.slice(0, 4), ['Loans', 'Deposits', 'Fees'], values.map((list) => list.slice(0, 4))), type: 'bar' }, { frame })));
-  // A legend under the plot that runs past its frame takes a line more: a part that holds its number with
-  // a legend of one line has none with a legend of three.
+  // A legend under the plot that runs past its frame is set over several lines, and the plot is lower than
+  // counted: such a chart has no numbers either.
   const few = ['2023', '2024', '2025'];
-  const five = [[520, 480, 550], [410, 440, 380], [300, 280, 260], [200, 220, 240], [89, 89, 89]];
-  const short = build(chartOf(few, ['A', 'B', 'C', 'D', 'E'], five), { frame });
-  const longNames = build(chartOf(few, ['Loans to private customers', 'Deposits of business clients', 'Fees and management charges', 'Credit cards and payments', 'Other income of the year'], five), { frame });
-  const lastSeries = (xml: string) => seriesOf(xml)[4] ?? '';
-  assert.ok(numbered(short) && !lastSeries(short).includes('<c:delete val="1"/>'), 'with a legend of one line the smallest parts keep their numbers');
-  assert.ok(lastSeries(longNames).includes('<c:dLbl><c:idx val="0"/><c:delete val="1"/></c:dLbl>'), 'with a legend of three lines they are too short for them');
+  const five = [[520, 480, 550], [410, 440, 380], [300, 280, 260], [200, 220, 240], [150, 150, 150]];
+  assert.ok(numbered(build(chartOf(few, ['A', 'B', 'C', 'D', 'E'], five), { frame })));
+  assert.ok(!numbered(build(chartOf(few, ['Loans to private customers', 'Deposits of business clients', 'Fees and management charges', 'Credit cards and payments', 'Other income of the year'], five), { frame })));
 });
 
 test('on a chart slot a stacked chart has numbers only where its bars are thick enough for the widest of them', () => {

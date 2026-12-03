@@ -361,8 +361,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   // The parts of a stack are written as the values of a chart side by side would be: by the values
   // themselves, not by the totals, which no part shows (365,000 is 365K, never 0.37M).
   const look = drawn ? (drawn.look ?? numberLook(values, percent)) : undefined;
-  // Shares a stack shows on a slot of a template keep their decimals: 55.5% and 44.5% are not 56% and 45%.
-  const format = look ? formatCode(look) : percent ? (stack ? formatCode({ divisor: 1, suffix: '%', decimals: decimalsOf(values) }) : '0"%"') : 'General';
+  const format = look ? formatCode(look) : percent ? '0"%"' : 'General';
   const range = ranges(chart);
   const several = chart.series.length > 1;
   // A small chart shows less: `compact` drops the numbers on the bars and the gridlines, `spark`
@@ -503,8 +502,8 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
      * drawn, in either direction: a chart that reads right to left has its legend at the side. A plot
      * too small for what stands around it is left to PowerPoint, and is not known. On a slot of a
      * template PowerPoint lays the plot out: there it is guessed from the frame (`writing.frame`),
-     * as the plot the software would count in it, with a line more for each frame's width a legend
-     * under it runs to, and a tenth less. `undefined` where the plot is not known.
+     * as the plot the software would count in it, and a tenth less. `undefined` where the plot is
+     * not known.
      */
     const stackPlot = (): { along: number; across: number } | undefined => {
       const frame = drawn ? { width: drawn.width, height: drawn.height } : writing.frame;
@@ -521,8 +520,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
       const axis = whole ? 4 : Math.max(String(low < 0 ? -past(low) : 0).length, String(past(high)).length) + (percent ? 1 : 0);
       const kept = plotMargins({ horizontal, size, names, axis, legend: ownLegend && !sideLegend });
       const side = sideLegend ? legendWide + 0.6 * size : 0;
-      const lines = ownLegend && !sideLegend ? Math.max(1, Math.ceil(legendRun / (0.9 * frame.width))) : 1;
-      return sized(PLOT_LEFT_TO_POWERPOINT * (frame.width - kept.left - kept.right - side), PLOT_LEFT_TO_POWERPOINT * (frame.height - kept.top - kept.bottom - (lines - 1) * 1.4 * size));
+      return sized(PLOT_LEFT_TO_POWERPOINT * (frame.width - kept.left - kept.right - side), PLOT_LEFT_TO_POWERPOINT * (frame.height - kept.top - kept.bottom));
     };
     const stackedIn = stack ? stackPlot() : undefined;
     /**
@@ -532,13 +530,15 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
      * and numbers on some columns only read as if the others had none. Where the plot is not known
      * (`stackPlot`) a chart whose place is known has none; on a slot of a template whose frame is
      * not given, every part keeps its number, as before. On a slot of a template the names under
-     * columns must lie flat beside each other: names wider than their place are set on a slant or
-     * over several lines by PowerPoint, which then keeps more room under the plot than is known.
+     * columns must lie flat beside each other, and a legend under the plot must hold in one line:
+     * PowerPoint sets longer names on a slant, and a longer legend over several lines, and then
+     * keeps more room under the plot than is known.
      */
     const stackHolds = (): boolean => {
       if (!stackedIn) return !drawn && !writing.frame;
       if (!(stackedIn.along > 0 && stackedIn.across > 0)) return false;
       const count = Math.max(1, chart.categories.length);
+      if (!drawn && writing.frame && ownLegend && !sideLegend && legendRun > 0.9 * writing.frame.width) return false;
       if (!drawn && !horizontal) {
         const longest = chart.categories.reduce((most, category) => Math.max(most, category.length), 1);
         if ((longest * NAME_WIDE + 0.5) * size > stackedIn.along / count) return false;
