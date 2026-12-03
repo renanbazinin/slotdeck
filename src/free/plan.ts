@@ -12,7 +12,7 @@ import type { ChartValue } from '../deck/spec.ts';
 import { headingPlaces, headingsOver } from '../deck/headings.ts';
 import type { HeadingOver } from '../deck/headings.ts';
 import { SET_SHARE, wordWide } from '../text/wide.ts';
-import { NAME_WIDE, numberLook, plotMargins, roundSpan, seriesColor, shownAs } from '../render/chart.ts';
+import { NAME_WIDE, gapBetweenBars, numberLook, plotMargins, roundSpan, seriesColor, shownAs } from '../render/chart.ts';
 import { headingRoom, runInChars, runsIn } from '../render/text.ts';
 import { tableTextSize } from '../render/table.ts';
 import type { ChartDrawn, ChartSlotDef, Direction, ImageSlotDef, PatternDef, SlideBox, SlotDef, TableSlotDef, TextSlotDef } from '../template/manifest.ts';
@@ -1399,11 +1399,18 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       const h = Math.max(1, entry.place.area.h - margins.top - margins.bottom);
       return way.horizontal ? { along: h, across: w } : { along: w, across: h };
     };
-    /** Whether the numbers have room at the bars of a chart: each no wider than a column, or no higher than a horizontal bar is thick. The parts of a stack share one bar. */
+    /**
+     * Whether the numbers have room at the bars of a chart: each no wider than a column, or no
+     * higher than a horizontal bar is thick. The parts of a stack share one bar, and their numbers
+     * stand on it: the bar is counted as thick as it is drawn, which with few categories is less
+     * than its place (`gapBetweenBars`). A number wider than its column would lose its ends there,
+     * white on the page.
+     */
     const holdsNumbers = (way: Way, entry: Entry, axis: boolean): boolean => {
       const value = entry.value as ChartValue;
       const plot = plotOf(way, entry, axis, true);
-      const each = plot.along / (value.categories.length * (way.stack ? 1.6 : value.series.length + (value.series.length > 1 ? 0.8 : 0.6)));
+      const stacked = () => 1 + gapBetweenBars({ horizontal: way.horizontal, categories: value.categories.length, beside: 1, width: round1(entry.place.area.w), height: round1(entry.place.area.h), size: entry.size }, 60) / 100;
+      const each = plot.along / (value.categories.length * (way.stack ? stacked() : value.series.length + (value.series.length > 1 ? 0.8 : 0.6)));
       // A plot that numbers would leave too little of keeps its axis instead.
       const room = way.horizontal ? entry.place.area.w : entry.place.area.h;
       return plot.across >= 0.3 * room && (way.horizontal ? each >= 0.95 * entry.size : each >= 1.05 * way.widest * WIDE * entry.size);

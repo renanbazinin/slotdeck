@@ -279,6 +279,36 @@ test('on a free slide the axis of a stacked chart reaches its largest total, and
   assert.ok(mirrored.includes('<c:grouping val="stacked"/>') && mirrored.includes('<c:legendPos val="l"/>') && /<c:catAx>(?:(?!<\/c:catAx>).)*<c:orientation val="maxMin"\/>/.test(mirrored));
 });
 
+test('on a free slide a stacked chart has numbers only where its columns, as thick as they are drawn, hold the widest of them', () => {
+  // Few columns are drawn narrower than their place: a column takes at most 11% of the plot's width.
+  const long = (categories: string[]): ChartValue => ({
+    type: 'column',
+    categories,
+    series: [
+      { name: 'Loans', values: categories.map((_, at) => 123456.78 + at * 11111.11) },
+      { name: 'Deposits', values: categories.map((_, at) => 98765.43 - at * 2222.22) },
+    ],
+    stack: 'sum',
+  });
+  const chartsOf = (...charts: ChartValue[]): string[] => {
+    const deck: DeckSpec = { version: 1, fields: { organizationDepartment: 'Riverbend' }, slides: [{ pattern: 'free', blocks: charts.map(() => 'chart' as const), slots: { title: 'Income', ...Object.fromEntries(charts.map((chart, at) => [`b${at + 1}Chart`, chart])) } }] };
+    const files = unzipSync(renderDeck(demo, deck, { layout: 'adaptive' }).pptx);
+    return charts.map((_, at) => strFromU8(files[`ppt/charts/chart${at + 1}.xml`] as Uint8Array));
+  };
+  const numbered = (xml: string) => xml.includes('<c:showVal val="1"/>');
+  // Alone on its slide a chart of two columns holds "123,456.78" on each of them.
+  const [alone] = chartsOf(long(['2024', '2025'])) as [string];
+  assert.ok(numbered(alone) && alone.includes('<c:gapWidth val="300"/>'));
+  // Two such charts side by side are half as wide, and their columns with them: the numbers would
+  // lose their ends past the columns' edges, so neither chart has any, and both keep their axis.
+  for (const xml of chartsOf(long(['2024', '2025']), long(['2023', '2024', '2025']))) {
+    assert.ok(!numbered(xml) && axisOf(xml, 'valAx').includes('<c:delete val="0"/>'));
+  }
+  // Short numbers stay on the same columns.
+  const short: ChartValue = { ...long(['2024', '2025']), series: [{ name: 'Loans', values: [42, 58] }, { name: 'Deposits', values: [21, 44] }] };
+  for (const xml of chartsOf(short, short)) assert.ok(numbered(xml));
+});
+
 test('small stacked charts keep their value axis, which says their totals, and show no numbers', () => {
   const four = Array.from({ length: 4 }, (_, at): ChartValue => ({ ...riders, series: riders.series.slice(0, 2), type: at % 2 ? 'bar' : 'column', stack: at < 2 ? 'sum' : 'percent' }));
   const deck: DeckSpec = { version: 1, fields: { organizationDepartment: 'Riverbend' }, slides: [{ pattern: 'free', blocks: ['chart', 'chart', 'chart', 'chart'], slots: { title: 'Rides', ...Object.fromEntries(four.map((chart, at) => [`b${at + 1}Chart`, chart])) } }] };

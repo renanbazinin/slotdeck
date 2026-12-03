@@ -317,6 +317,21 @@ export interface ChartWriting {
 const PLOT_LEFT_TO_POWERPOINT = 0.9;
 
 /**
+ * The space between the bars of two categories, as a share of a bar's width, in a chart whose
+ * place is known: `usual`, and as much more as keeps a bar no thicker than it reads. A column
+ * takes at most 11% of the plot's width, and a horizontal bar is at most 2.6 times as thick as
+ * the chart's text is high. `beside` is how many bars a category has side by side: one in a
+ * chart of one series, and in a stacked chart. The planner of a slide asks this too: the numbers
+ * of a stack stand on its bars, so it has to know how thick they are drawn.
+ */
+export function gapBetweenBars(chart: { horizontal: boolean; categories: number; beside: number; width: number; height: number; size: number }, usual: number): number {
+  const count = Math.max(1, chart.categories);
+  const along = chart.horizontal ? 0.8 * chart.height : 0.9 * chart.width;
+  const thickest = chart.horizontal ? 2.6 * chart.size : 0.11 * along;
+  return Math.min(300, Math.max(usual, Math.ceil(100 * (along / (count * thickest) - chart.beside))));
+}
+
+/**
  * The colour of a number that stands on a part of a stacked bar: the chart's own text colour
  * where that reads on the part (`undefined`: nothing is stated for the number), and white or
  * black otherwise, whichever reads better. A chart that states no text colour takes its theme's,
@@ -446,10 +461,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
     const beside = stack ? 1 : chart.series.length;
     const usual = spark ? 40 : beside > 1 ? 80 : 60;
     if (!drawn || spark) return usual;
-    const count = Math.max(1, chart.categories.length);
-    const along = horizontal ? 0.8 * drawn.height : 0.9 * drawn.width;
-    const thickest = horizontal ? 2.6 * size : 0.11 * along;
-    return Math.min(300, Math.max(usual, Math.ceil(100 * (along / (count * thickest) - beside))));
+    return gapBetweenBars({ horizontal, categories: chart.categories.length, beside, width: drawn.width, height: drawn.height, size }, usual);
   };
 
   let plot: string;
@@ -479,7 +491,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
     const low = ends.reduce((least, each) => Math.min(least, each.down), 0);
     const high = ends.reduce((most, each) => Math.max(most, each.up), 0);
     const guess = roundSpan(low, high, { steps: 4 });
-    const past = (value: number) => (guess.step > 0 ? Math.ceil((1.05 * Math.abs(value)) / guess.step - 1e-9) * guess.step : Math.abs(value));
+    const past = (value: number) => Number((guess.step > 0 ? Math.ceil((1.05 * Math.abs(value)) / guess.step - 1e-9) * guess.step : Math.abs(value)).toPrecision(12));
     const span = end ? end.max - (end.min ?? 0) : Math.max(guess.max - guess.min, past(high) + past(low));
     /**
      * The plot of a stacked chart, in points: `along` is the length its categories share, `across`
