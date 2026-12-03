@@ -3,6 +3,89 @@
 What changed in each version, newest first, with what to do when upgrading. The version you have installed is
 in `node_modules/slotdeck/package.json`.
 
+## 0.12.0
+
+Stacked charts. A column or bar chart can set its series on each other, as amounts or to 100%, where they are
+parts of one whole: rides by kind of rider for each year, income by product for each branch. It is PowerPoint's
+own stacked chart, changed with Edit Data like any other. A chart without the new field is drawn exactly as
+before: no stored manifest and no stored deck changes, and a deck renders as it did.
+
+### Added
+
+- **`ChartValue.stack`: `"sum"` or `"percent"`.** For a `column` or `bar` chart of two series or more. `sum`
+  stacks the values, so that each bar is as long as its total and its parts show what the total is made of.
+  `percent` stacks each bar to 100%, so that the bars show how each total divides.
+  - The number of a part stands in its middle, in white or black where the chart's own text colour does not
+    read on the part's colour, or where the chart states none. A part too short for its number has none. No
+    totals are written over the bars: the value axis says them.
+  - A chart has numbers on its bars only where every bar is thick enough for them, as the bars are drawn: a
+    column as wide as the widest number of the chart, a horizontal bar as thick as its text is high. A number
+    wider than its column would lose its ends, white on the page. On a slide that reads right to left the
+    legend stands at the side and takes its width from the columns. On one of the template's own chart
+    layouts the names under the columns must also lie flat beside each other, and a legend under the plot is
+    counted at as many lines as it runs to: where names are set on a slant, PowerPoint's plot is up to half as
+    high as counted. There eight columns of numbers in the millions have none; on a slide the software lays
+    out they are written 1.88M, and kept.
+  - At 100% the value axis reads 0% to 100%, and the numbers on the parts are still the values the deck gave,
+    as PowerPoint writes them. The data in the file is the deck's own, so Edit Data shows the same numbers,
+    and the slide states no number the deck did not. A deck that gives shares with `"format": "percent"` has
+    parts that read 52%, and 55.5% where a share has a decimal.
+  - Values that are percentages (`"format": "percent"`) are stacked to 100% only where they add up to 100 in
+    every category, give or take the half point each may have been rounded by. Where they do not, the stack
+    is refused and the chart is drawn side by side, with a warning: stacked to 100%, a part that says 50%
+    would fill some other share of its bar. It is not drawn as `sum` in its place, since percentages that
+    make no whole are not known to be parts of one total. Amounts (`"format": "number"`) are stacked to 100%
+    whatever they add up to.
+  - A value under nothing is stacked under the axis with `sum`, as PowerPoint stacks it. A value that is not
+    known (`null`) has no part and no number.
+  - A chart that reads right to left starts its bars at the right, with its legend upright at the left, where
+    the legend of any such chart stands. For stacked columns PowerPoint lists it from the top part down.
+  - On a slide the software lays out, the value axis ends at the largest total, and no room is kept for numbers
+    beyond the bars. The parts are written by their own values, as side by side: 365,000 is 365K, though the
+    totals are over a million. Two charts stacked to 100% share no scale. A small stacked chart keeps its value
+    axis and shows no numbers. See [free-slides.md](free-slides.md).
+  - Its alternative text names it: "Stacked column chart", "100% stacked bar chart", in Hebrew for a deck in
+    Hebrew that reads right to left.
+
+  See "Chart slot" in [deck-format.md](deck-format.md).
+- **Five warnings, each with a code, for a `stack` that is not drawn.** The chart is then drawn as it is
+  without the field, and the deck is made: `chart-stack-kind` for a line or a pie, `chart-stack-one-series`
+  for a chart of one series, `chart-stack-below-zero` for `percent` with a value under nothing,
+  `chart-stack-not-whole` for `percent` with percentages that do not add up to 100, and `chart-stack-unknown`
+  for a value other than the two. `formatIssue` says them in Hebrew.
+- **The planner asks for it.** A chart that may hold two series or more is asked of the writer with one more
+  choice, `stack`: `none` for series that are compared with each other, `sum` for parts of one total, `percent`
+  for how each total divides. It is asked of every such chart, with `none` for a chart side by side, because a
+  model leaves out what it may leave out. A stack no values could draw (asked of a line, a pie or one
+  series) is left out of the deck in silence. One that its values refuse (a value under nothing at 100%,
+  percentages that do not add up to 100) is kept: the check warns with its code, the writer is asked once
+  more with the reason, and a change that puts back a chart's unknown values draws it again. A change shows
+  the writer each chart with its stack, `none` for one side by side, so that a change about something else
+  does not stack a chart. The chat tools' instructions (`tools.instructions`) have one more line: a person who asks for a
+  stacked chart is passed on in their words.
+
+### Upgrading from 0.11.1
+
+- **Nothing has to change.** No stored manifest and no stored deck is changed by the upgrade, and a deck that
+  rendered before renders the same file.
+- **Decks planned from now on can hold stacked charts.** An app whose own code copies a chart field by field,
+  or checks it against a schema of its own, lets `stack` through: see
+  [prompts/upgrade-0.12.0.md](prompts/upgrade-0.12.0.md), a prompt for the app's coding agent.
+- **An app that keeps a copy of the chat tools' instructions** has one line to add; an app that reads
+  `tools.instructions` has it.
+- **Tests that pin what a writer is asked** change where they pin the schema of a chart: it has one more
+  property, `stack`, asked of every chart that may hold two series or more.
+
+### Known
+
+- No totals are written over a stack. PowerPoint has no such label of its own.
+- On one of the template's own chart layouts PowerPoint lays the plot out and ends the axis, so the software
+  guesses both from the frame to decide which numbers to write, and guesses low: a chart may be left without
+  numbers that its columns would just have held (all of them, where its names do not lie flat), and a part
+  without a number it would just have held.
+- Numbers on such a layout are written as they are given ("1880000"), as before 0.12.0; on a slide the
+  software lays out they are written with thousands apart, or in millions.
+
 ## 0.11.1
 
 What a second review of 0.10.2 and 0.11.0 left open. `prepareManifest` no longer keeps in memory every

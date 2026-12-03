@@ -291,6 +291,13 @@ export function slotNote(slot: SlotDef, context: CatalogContext, planned?: Plann
 export const CHART_RULE = 'A chart of numbers the brief states. Use only those numbers: never estimate, interpolate or invent a value to complete a series.';
 export const CHART_TYPE_NOTE = 'column: compare items. bar: compare items with long names. line: change over time. pie: shares of a whole.';
 export const CHART_FORMAT_NOTE = 'percent when the values are percentages (write 45 for 45%)';
+/** Asked of every chart that may hold two series, with `none` for a chart that is not stacked: a model leaves out what it may leave out. */
+export const CHART_STACK_NOTE =
+  'For a column or bar chart of two series or more. none: the series stand side by side, to compare them with each other (this year and last year). ' +
+  'sum: the series are parts of one total and stand on each other, so that each bar shows the total and what it is made of (sales by product, per year). ' +
+  'percent: stacked to 100%, to compare how each total divides where its size does not matter (the share of each channel, per year). The values stay the numbers the brief states; ' +
+  'where they are percentages (format percent), those of each category add up to 100.';
+export const CHART_STACKS = ['none', 'sum', 'percent'] as const;
 export const PHOTO_PROMPT_NOTE = 'What the photo shows, in English: subject, setting, light and mood, in one or two sentences. No text, logos or brand names in the picture.';
 export const PHOTO_ALT_NOTE = 'Short alternative text for screen readers, in the deck language';
 export const PHOTO_ASSET_NOTE = 'Set only when one of the supplied photos fits; it is then used instead of generating one.';
@@ -357,8 +364,10 @@ function slotSchema(planned: PlannedSlot, context: CatalogContext): JsonSchema {
           categories,
           series,
           format: { type: 'string', enum: ['number', 'percent'], description: CHART_FORMAT_NOTE },
+          // A chart that shows one series has nothing to stack.
+          ...(planned.slot.maxSeries === 1 ? {} : { stack: { type: 'string', enum: [...CHART_STACKS], description: CHART_STACK_NOTE } }),
         },
-        required: ['type', 'categories', 'series', 'format'],
+        required: ['type', 'categories', 'series', 'format', ...(planned.slot.maxSeries === 1 ? [] : ['stack'])],
       };
     }
     case 'icon':

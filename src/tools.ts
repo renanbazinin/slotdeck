@@ -343,6 +343,7 @@ export function toolInstructions(freeKinds: readonly FreeBlockKind[] | undefined
       ? [`- A slide can hold ${several.replace(/ on one slide$/, '')}, or any number of cards or figures. When the user asks for that ("all six charts on one slide"), pass the wish on in "instructions" in their words, with the number they said. Do not answer that the template has no such layout.`]
       : []),
     `- Every number a chart is to show must be in "topic". A chart the user gave no numbers for is left off the slide, and the result says so in "warnings": pass that on.`,
+    `- A column or bar chart of several series can be stacked, as amounts or to 100%. When the user asks for that ("stack them", "as shares of the whole"), pass the wish on in their words.`,
     `- Show the plan to the user and wait for their approval before you call ${TOOL_NAMES.create}.`,
     `- For a change to a finished presentation, call ${TOOL_NAMES.edit} with the user's words; do not plan again from scratch. That goes for a slide of many parts too ("add a chart for the new store to slide 3"). Give the numbers of a new chart in the instruction.`,
     '- Refer to presentations and plans by their ids only. Never ask for or write deck JSON.',

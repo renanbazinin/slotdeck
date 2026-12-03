@@ -67,6 +67,11 @@ language" in [api-reference.md](api-reference.md).
 | `pattern "x" has no such slot; ignored` | `slot-unknown` | The slide gives a slot name the pattern does not have. | Check the name against the manifest. With `items`, slots of items beyond the count are reported this way. |
 | `pattern "x" has a fixed number of items; "items" is ignored` | `items-ignored` | `items` on a pattern without a `repeat`. | Remove `items`. |
 | `chart format "x" is not known and is ignored; use "number" or "percent"` | `chart-format-unknown` | An unknown `format`. | Use one of the two, or leave it out. |
+| `chart stack "x" is not known and is ignored; use "sum" or "percent"` | `chart-stack-unknown` | (From 0.12.0.) An unknown `stack`. The chart is drawn side by side. | Use one of the two, or leave it out. |
+| `only a column or a bar chart is stacked; "stack" is ignored` | `chart-stack-kind` | (From 0.12.0.) `stack` on a `line` or a `pie`. The chart is drawn as without it. | Make it a `column` or a `bar`, or leave `stack` out. |
+| `the chart has one series, so there is nothing to stack; "stack" is ignored` | `chart-stack-one-series` | (From 0.12.0.) `stack` on a chart of one series. | Give the parts as two series or more, or leave `stack` out. |
+| `the percentages of the chart do not add up to 100 in every category, so it is not stacked to 100%; "stack" is ignored` | `chart-stack-not-whole` | (From 0.12.0.) `"stack": "percent"` with `"format": "percent"`, and a category whose values add up to something other than 100: stacked, a part that says 50% would fill some other share of its bar. The chart is drawn side by side. | Give every share of each category so that they add up to 100, or give the amounts with `"format": "number"`, or use `"sum"`. |
+| `a chart with a value below zero is not stacked to 100%; "stack" is ignored` | `chart-stack-below-zero` | (From 0.12.0.) `"stack": "percent"` with a value under nothing: a share of a whole is never less than nothing. The chart is drawn side by side. | Use `"sum"`, which stacks under the axis too, or leave `stack` out. |
 | `details not stated in the brief: adopt@example.org` | `text-details-unstated` | (Planner only, from 0.7.0.) A slide states an email or web address, a phone number, "24/7" or a percentage that the brief does not give. It may be invented. | Check it. Put the contact details you want on the slides into the brief or the deck's fields. |
 | `a stand-in where a value belongs: XX%` | `text-stand-in` | (Planner only, from 0.7.0.) The model wrote a stand-in for a value it did not have. | Give the value in the brief, or change the slide. |
 | `the text speaks about the slide ("this slide")` | `text-about-slide` | (Planner only, from 0.7.0.) The text says what the slide does instead of saying it. | Ask for the slide to be written again. |
@@ -283,7 +288,8 @@ Plain `Error`s from `renderDeck`. They mean the manifest and the pptx disagree, 
   characters or more, with no `#` and no blank line under it, is read as text, and so is one right under a line
   of text with no stop at its end, or one over two short lines with no stops. A short line over one other short
   line is read as a heading over it.
-- **Charts:** `column`, `bar`, `line` and `pie` only. No stacked or combined charts.
+- **Charts:** `column`, `bar`, `line` and `pie` only. Columns and bars can be stacked, as amounts or to 100%
+  (`stack`, from 0.12.0); no totals are written over a stack. No combined charts.
 - **Tables:** a deck's table has one cell for each column of each row: no cell of it is merged. A sample table with merged cells is read for its styles (from 0.10.2), by what it shows (from 0.11.0): each cell that a merged area covered is built as the cell that covers it, a row that is one merged cell among the body rows is passed over, and a title merged across the top over a row of headings is passed over too. See "Table" in [deck-format.md](deck-format.md). A sample whose second row of headings is set like the body, or whose title stands over no row of headings, is read by its first row: unmerge it, or give its rows the look they are meant to have.
 - **Pictures:** PNG, JPEG and GIF only.
 - **Not carried over from the template:** speaker notes, named sections and revision history.

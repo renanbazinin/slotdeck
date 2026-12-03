@@ -7,12 +7,12 @@
 import { contrast, mix, readable } from '../color/space.ts';
 import { FREE_PATTERN, freeTone } from '../deck/spec.ts';
 import type { FreeArrange, FreeBlockKind, SlideSpec, SlotValue } from '../deck/spec.ts';
-import { isChartValue, isTableValue, isTextValue, knownValues, plainText, toParagraphs } from '../deck/spec.ts';
+import { isChartValue, isTableValue, isTextValue, knownValues, plainText, stackEnds, stackOf, toParagraphs } from '../deck/spec.ts';
 import type { ChartValue } from '../deck/spec.ts';
 import { headingPlaces, headingsOver } from '../deck/headings.ts';
 import type { HeadingOver } from '../deck/headings.ts';
 import { SET_SHARE, wordWide } from '../text/wide.ts';
-import { NAME_WIDE, numberLook, plotMargins, roundSpan, seriesColor, shownAs } from '../render/chart.ts';
+import { NAME_WIDE, gapBetweenBars, numberLook, plotMargins, roundSpan, seriesColor, shownAs } from '../render/chart.ts';
 import { headingRoom, runInChars, runsIn } from '../render/text.ts';
 import { tableTextSize } from '../render/table.ts';
 import type { ChartDrawn, ChartSlotDef, Direction, ImageSlotDef, PatternDef, SlideBox, SlotDef, TableSlotDef, TextSlotDef } from '../template/manifest.ts';
@@ -1331,7 +1331,14 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       if (detail !== 'spark' && size < least - 1e-9) detail = 'spark';
       size = Math.max(HARD, size);
       const numbers = value ? knownValues(value) : [];
-      return { place, value, detail, size, numbers, most: numbers.reduce((most, number) => Math.max(most, number), 0), below: numbers.some((number) => number < 0) };
+      // A stacked chart is read by where its stacks end: its bars are as long as their totals, and
+      // those of a stack to 100% as long as the whole. Its numbers stand on the parts of its bars.
+      const stack = value ? stackOf(value) : undefined;
+      const ends = value && stack ? stackEnds(value) : [];
+      const totals = ends.flatMap((each) => [each.up, each.down]).filter((total) => total !== 0);
+      const low = stack === 'percent' ? 0 : stack ? ends.reduce((least, each) => Math.min(least, each.down), 0) : numbers.reduce((least, number) => Math.min(least, number), Infinity);
+      const high = stack === 'percent' ? 1 : stack ? ends.reduce((most, each) => Math.max(most, each.up), 0) : numbers.reduce((most, number) => Math.max(most, number), -Infinity);
+      return { place, value, detail, size, numbers, stack, totals, low, high, most: Math.max(0, high), below: low < 0 };
     });
     type Entry = (typeof entries)[number];
     // The charts of a slide that are drawn in one detail set their names, axis and numbers at one
@@ -1347,8 +1354,9 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     const groups = new Map<string, Entry[]>();
     for (const entry of entries) {
       const { value } = entry;
-      if (!value || value.type === 'pie' || entry.below || !(entry.most > 0)) continue;
-      const key = `${value.type}|${value.format === 'percent' ? 'percent' : 'number'}|${value.series.length}`;
+      // A stack to 100% has an axis of shares, the same in every such chart: it shares no scale, and its numbers are written by its own values.
+      if (!value || value.type === 'pie' || entry.below || !(entry.most > 0) || entry.stack === 'percent') continue;
+      const key = `${value.type}|${value.format === 'percent' ? 'percent' : 'number'}|${value.series.length}|${entry.stack ?? ''}`;
       groups.set(key, [...(groups.get(key) ?? []), entry]);
     }
     const units: Entry[][] = [];
@@ -1368,9 +1376,13 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     const ways = units.map((unit) => {
       const first = unit[0] as Entry;
       const value = first.value;
+      const stack = first.stack;
+      // The parts of a stack are written by their own values, as side by side: no part shows a total.
       const look = numberLook(unit.flatMap((entry) => entry.numbers), value?.format === 'percent');
       const widest = unit.reduce((most, entry) => entry.numbers.reduce((wide, number) => Math.max(wide, shownAs(number, look).length), most), 1);
-      return { unit, first, value, shared: unit.length > 1, look, widest, horizontal: value?.type === 'bar', read: unit.filter((entry) => entry.detail !== 'spark') };
+      // The longest label of its value axis: a total of a stack, "100%" of a stack to the whole, a value otherwise.
+      const axisWidest = stack === 'percent' ? 4 : stack ? unit.reduce((most, entry) => entry.totals.reduce((wide, total) => Math.max(wide, shownAs(total, look).length), most), 1) : widest;
+      return { unit, first, value, stack, shared: unit.length > 1, look, widest, axisWidest, horizontal: value?.type === 'bar', read: unit.filter((entry) => entry.detail !== 'spark') };
     });
     type Way = (typeof ways)[number];
     for (const { unit, shared, look } of ways) {
@@ -1383,16 +1395,23 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
      */
     const plotOf = (way: Way, entry: Entry, axis: boolean, numbers: boolean): { along: number; across: number } => {
       const value = entry.value as ChartValue;
-      const margins = plotMargins({ horizontal: way.horizontal, size: entry.size, names: value.categories.reduce((most, category) => Math.max(most, category.length), 1), axis: axis ? way.widest : undefined, numbers: numbers ? way.widest : undefined, legend: value.series.length > 1 && !oneLegend });
+      const margins = plotMargins({ horizontal: way.horizontal, size: entry.size, names: value.categories.reduce((most, category) => Math.max(most, category.length), 1), axis: axis ? way.axisWidest : undefined, numbers: numbers && !way.stack ? way.widest : undefined, legend: value.series.length > 1 && !oneLegend });
       const w = Math.max(1, entry.place.area.w - margins.left - margins.right);
       const h = Math.max(1, entry.place.area.h - margins.top - margins.bottom);
       return way.horizontal ? { along: h, across: w } : { along: w, across: h };
     };
-    /** Whether the numbers have room at the bars of a chart: each no wider than a column, or no higher than a horizontal bar is thick. */
+    /**
+     * Whether the numbers have room at the bars of a chart: each no wider than a column, or no
+     * higher than a horizontal bar is thick. The parts of a stack share one bar, and their numbers
+     * stand on it: the bar is counted as thick as it is drawn, which with few categories is less
+     * than its place (`gapBetweenBars`). A number wider than its column would lose its ends there,
+     * white on the page.
+     */
     const holdsNumbers = (way: Way, entry: Entry, axis: boolean): boolean => {
       const value = entry.value as ChartValue;
       const plot = plotOf(way, entry, axis, true);
-      const each = plot.along / (value.categories.length * (value.series.length + (value.series.length > 1 ? 0.8 : 0.6)));
+      const stacked = () => 1 + gapBetweenBars({ horizontal: way.horizontal, categories: value.categories.length, beside: 1, width: round1(entry.place.area.w), height: round1(entry.place.area.h), size: entry.size }, 60) / 100;
+      const each = plot.along / (value.categories.length * (way.stack ? stacked() : value.series.length + (value.series.length > 1 ? 0.8 : 0.6)));
       // A plot that numbers would leave too little of keeps its axis instead.
       const room = way.horizontal ? entry.place.area.w : entry.place.area.h;
       return plot.across >= 0.3 * room && (way.horizontal ? each >= 0.95 * entry.size : each >= 1.05 * way.widest * WIDE * entry.size);
@@ -1400,14 +1419,15 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     // Numbers at the bars in place of a value axis is decided once for the slide, so that one
     // slide does not show small charts with numbers and no axis beside small charts with an axis
     // and no numbers: every small bar and column chart has its numbers at the bars where each of
-    // them has room for them and no small line stands among them (a line carries no numbers), and
-    // none has them otherwise. A small chart with a value under nothing keeps its axis, which says
+    // them has room for them and no small line or stack stands among them (a line carries no
+    // numbers, and the numbers on the parts of a stack do not say its total), and none has them
+    // otherwise. A small chart with a value under nothing keeps its axis, which says
     // where nothing is. A full chart always keeps its axis, so its numbers are an addition: like
     // charts that are drawn full have them where every one of them has room for them, whatever
     // an unlike chart beside them can hold.
     const read = ways.filter((way) => way.value && way.value.type !== 'pie' && way.read.length > 0);
     const small = read.filter((way) => way.read.some((entry) => entry.detail === 'compact'));
-    const smallNumbered = small.length > 0 && small.every((way) => way.value?.type !== 'line' && !way.first.below && way.read.every((entry) => entry.detail !== 'compact' || holdsNumbers(way, entry, false)));
+    const smallNumbered = small.length > 0 && small.every((way) => way.value?.type !== 'line' && !way.stack && !way.first.below && way.read.every((entry) => entry.detail !== 'compact' || holdsNumbers(way, entry, false)));
     const fullNumbered = new Map(read.map((way) => [way, way.value?.type !== 'line' && way.read.every((entry) => entry.detail !== 'full' || holdsNumbers(way, entry, true))]));
     const numbersOf = (way: Way, entry: Entry): boolean => (entry.detail === 'full' ? fullNumbered.get(way) === true : entry.detail === 'compact' && smallNumbered);
     const axisOf = (entry: Entry): boolean => entry.detail === 'full' || (entry.detail === 'compact' && !smallNumbered);
@@ -1429,9 +1449,8 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       // labels, written with the decimals of its step, and ends at the half step over the largest
       // value. Where no axis is shown a bar chart ends at its largest value, so that the longest
       // bar uses the whole of its plot; the number at that bar has its room over the plot.
-      const all = unit.flatMap((entry) => entry.numbers);
-      const low = all.reduce((least, number) => Math.min(least, number), Infinity);
-      const high = all.reduce((most, number) => Math.max(most, number), -Infinity);
+      const low = unit.reduce((least, entry) => Math.min(least, entry.low), Infinity);
+      const high = unit.reduce((most, entry) => Math.max(most, entry.high), -Infinity);
       const withAxis = way.read.filter(axisOf);
       if (withAxis.length === 0) {
         if (!first.below && first.most > 0 && (value.type !== 'line' || shared)) for (const entry of unit) (drawnOf.get(entry) as ChartDrawn).axis = { max: unit.reduce((most, member) => Math.max(most, member.most), 0) };
@@ -1439,14 +1458,20 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       }
       const stepsOf = (entry: Entry): number => {
         const plot = plotOf(way, entry, true, numbersOf(way, entry));
-        const need = way.horizontal ? (way.widest * WIDE + 1.2) * entry.size : 1.8 * entry.size;
+        const need = way.horizontal ? (way.axisWidest * WIDE + 1.2) * entry.size : 1.8 * entry.size;
         return clamp(Math.floor(plot.across / need), 2, 4);
       };
+      // A stack to 100% runs from nothing to the whole, labelled in quarters, or in halves where its plot is short.
+      if (way.stack === 'percent') {
+        const quarters = withAxis.every((entry) => stepsOf(entry) >= 4);
+        for (const entry of unit) (drawnOf.get(entry) as ChartDrawn).axis = { max: 1, ...(axisOf(entry) ? { step: quarters ? 0.25 : 0.5 } : {}) };
+        continue;
+      }
       const from = value.type === 'line' && low > 0 && low >= 0.6 * high ? low : undefined;
       // A chart with values under nothing and numbers at its bars keeps room under its lowest bar
       // for the number at its end, so that it stands clear of the names of the categories: as
       // much of its plot as the number takes, and not a whole step more.
-      const under = first.below
+      const under = first.below && !way.stack
         ? way.read.filter((entry) => numbersOf(way, entry)).reduce((most, entry) => Math.max(most, (way.horizontal ? (way.widest * 0.55 + 0.6) * entry.size : 1.4 * entry.size) / plotOf(way, entry, axisOf(entry), true).across), 0)
         : 0;
       const span = roundSpan(low, high, { steps: withAxis.reduce((fewest, entry) => Math.min(fewest, stepsOf(entry)), Infinity), grain: look.divisor / 10 ** look.decimals, unit: look.divisor, from, under });

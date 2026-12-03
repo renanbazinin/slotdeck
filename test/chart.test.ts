@@ -184,7 +184,9 @@ test('the planner asks for chart data and flags numbers the brief does not state
   assert.deepEqual(schema.properties.type?.enum, ['column', 'bar', 'line', 'pie']);
   assert.equal(schema.properties.categories?.maxItems, 4);
   assert.equal(schema.properties.series?.maxItems, 2);
-  assert.deepEqual(schema.required, ['type', 'categories', 'series', 'format']);
+  // From 0.12.0 a chart that may hold several series is asked whether it is stacked.
+  assert.deepEqual(schema.required, ['type', 'categories', 'series', 'format', 'stack']);
+  assert.deepEqual(schema.properties.stack?.enum, ['none', 'sum', 'percent']);
 
   assert.deepEqual(deck.slides[0]?.slots.chart, { type: 'line', categories: ['Q1', 'Q2', 'Q3'], series: [{ name: 'Adoptions', values: [62, 74, 89] }] });
   assert.equal(requests.length, 2, 'an unstated number is reported, not sent back for repair');

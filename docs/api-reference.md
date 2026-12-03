@@ -186,6 +186,7 @@ interface ChartValue {
   categories: string[];
   series: Array<{ name: string; values: Array<number | null> }>; // null: a value that is not known, drawn as a gap
   format?: 'number' | 'percent';
+  stack?: 'sum' | 'percent';     // from 0.12.0: a column or bar chart of two series or more, stacked, or stacked to 100%
 }
 ```
 
@@ -276,6 +277,11 @@ in JSON.
 | `chart-over-categories` | `categories`, `most` | A chart over the slot's categories. |
 | `chart-over-series` | `series`, `most` | A chart over the slot's series. |
 | `chart-format-unknown` | `format` | A chart format that is not `number` or `percent`. |
+| `chart-stack-unknown` | `stack` | From 0.12.0: a chart `stack` that is not `sum` or `percent`. The chart is drawn side by side. |
+| `chart-stack-kind` | | From 0.12.0: a `stack` on a line or a pie. Only columns and bars stack; the chart is drawn as without it. |
+| `chart-stack-one-series` | | From 0.12.0: a `stack` on a chart of one series. |
+| `chart-stack-below-zero` | | From 0.12.0: `stack: 'percent'` on a chart with a value under nothing. The chart is drawn side by side. |
+| `chart-stack-not-whole` | | From 0.12.0: `stack: 'percent'` on a chart whose values are percentages (`format: 'percent'`) that do not add up to 100 in every category. The chart is drawn side by side. |
 | `chart-values-unstated` | `numbers`, `count` | Chart values the brief does not state (planner only). |
 | `text-details-unstated` | `details`, `count` | From 0.7.0: email or web addresses, phone numbers, "24/7" or percentages in a slide's text that the brief, the document and the deck's fields do not give (planner only). |
 | `word-wider-than-line` | `word`, `chars` | From 0.7.0, without fonts: a word no line of its box holds (an address, a long number), which PowerPoint breaks inside it. |

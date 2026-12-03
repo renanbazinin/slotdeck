@@ -14,7 +14,7 @@ import { said } from '../messages/en.ts';
 import type { Told } from '../messages/en.ts';
 import { DesignError, withLayouts } from '../template/compose.ts';
 import { measurerFor } from '../text/measure.ts';
-import { FREE_BLOCK_KINDS, FREE_PATTERN, isChartValue, isFreeSlide, isImageRef, isTableValue, isTextValue, markedParagraphs, plainText, toParagraphs } from './spec.ts';
+import { FREE_BLOCK_KINDS, FREE_PATTERN, isChartValue, isFreeSlide, isImageRef, isTableValue, isTextValue, markedParagraphs, plainText, stackRefusal, toParagraphs } from './spec.ts';
 import type { ChartValue, DeckSpec, ImageRef, SlideSpec, TableValue } from './spec.ts';
 
 export type LayoutMode = 'strict' | 'adaptive';
@@ -244,6 +244,8 @@ export function resolveSlot(
     if (value.type === 'pie' && series.length > 1) return { error: 'a pie chart takes exactly one series' };
     const chart: ChartValue = { type: value.type, categories, series };
     if (value.format === 'percent' || value.format === 'number') chart.format = value.format;
+    // A stack is kept as the deck states it: where the chart cannot be drawn so, the renderer draws it without (`stackOf`), and the check says why.
+    if (value.stack === 'sum' || value.stack === 'percent') chart.stack = value.stack;
     return { action: { type: 'chart', chart } };
   }
 
@@ -479,6 +481,11 @@ export function checkDeck(manifest: TemplateManifest, deck: DeckSpec, options: V
         if (format !== undefined && format !== 'number' && format !== 'percent') {
           warn(said('chart-format-unknown', { format: String(JSON.stringify(format)) }));
         }
+        // A stack the chart cannot be drawn with is left out, and so is one that names no stack: the chart is drawn side by side, and the deck is told why.
+        const stack = (slide.slots[source] as { stack?: unknown } | null | undefined)?.stack;
+        const refused = stackRefusal(action.chart);
+        if (stack !== undefined && stack !== null && stack !== 'sum' && stack !== 'percent') warn(said('chart-stack-unknown', { stack: String(JSON.stringify(stack)) }));
+        else if (refused) warn(said(refused === 'one-series' ? 'chart-stack-one-series' : refused === 'below-zero' ? 'chart-stack-below-zero' : refused === 'not-whole' ? 'chart-stack-not-whole' : 'chart-stack-kind', {}));
       }
       if (action.type === 'image' && assets && !assets.has(action.image.asset)) {
         issues.push({ severity: 'error', slide: number, slot: source, message: `asset "${action.image.asset}" was not provided` });

@@ -1,0 +1,217 @@
+{
+  "stacked ltr": {
+    "version": 1,
+    "title": "Riverbend Bike Share: who rides",
+    "brief": "Hand-written fixture for stacked charts on the demo template. The organization and all its numbers are invented.",
+    "language": "en",
+    "direction": "ltr",
+    "fields": { "organizationDepartment": "Riverbend Bike Share  |  Season review" },
+    "slides": [
+      {
+        "pattern": "chart-native",
+        "slots": {
+          "title": "Rides by kind of rider",
+          "chart": {
+            "type": "column",
+            "categories": ["2022", "2023", "2024", "2025"],
+            "series": [
+              { "name": "Members", "values": [120, 150, 180, 240] },
+              { "name": "Day passes", "values": [80, 90, 60, 110] },
+              { "name": "Tourists", "values": [30, 45, 70, 12] }
+            ],
+            "stack": "sum"
+          },
+          "chartDescription": "Rides in thousands. Each column is a year's total, and its parts are the riders who made it.",
+          "takeawayText": "Members carry the growth."
+        }
+      },
+      {
+        "pattern": "chart-native",
+        "slots": {
+          "title": "The share of members grows",
+          "chart": {
+            "type": "bar",
+            "categories": ["2022", "2023", "2024", "2025"],
+            "series": [
+              { "name": "Members", "values": [120, 150, 180, 240] },
+              { "name": "Day passes", "values": [80, 90, 60, 110] },
+              { "name": "Tourists", "values": [30, 45, 70, 12] }
+            ],
+            "stack": "percent"
+          },
+          "chartDescription": "The same rides, each year stacked to 100%. The numbers on the parts are the rides in thousands.",
+          "takeawayText": "Two rides in three are a member's."
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": ["chart"],
+        "slots": {
+          "title": "Income by branch",
+          "b1Chart": {
+            "type": "bar",
+            "categories": ["North", "South", "East"],
+            "series": [
+              { "name": "Subscriptions", "values": [820000, 640000, 410000] },
+              { "name": "Passes", "values": [560000, 720000, 380000] },
+              { "name": "Sponsors", "values": [90000, 110000, null] }
+            ],
+            "stack": "sum"
+          }
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": ["chart", "chart"],
+        "slots": {
+          "title": "Two ways to read one table",
+          "b1Chart": {
+            "type": "column",
+            "categories": ["Spring", "Summer", "Autumn"],
+            "series": [
+              { "name": "Weekdays", "values": [42, 58, 37] },
+              { "name": "Weekends", "values": [21, 44, 18] }
+            ],
+            "stack": "sum"
+          },
+          "b1Caption": "Rides, in thousands",
+          "b2Chart": {
+            "type": "column",
+            "categories": ["Spring", "Summer", "Autumn"],
+            "series": [
+              { "name": "Weekdays", "values": [42, 58, 37] },
+              { "name": "Weekends", "values": [21, 44, 18] }
+            ],
+            "stack": "percent"
+          },
+          "b2Caption": "The split of each season"
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": ["chart"],
+        "slots": {
+          "title": "Bikes added and retired",
+          "b1Chart": {
+            "type": "column",
+            "categories": ["2023", "2024", "2025"],
+            "series": [
+              { "name": "New bikes", "values": [120, 150, 180] },
+              { "name": "Retired", "values": [-40, -20, -60] },
+              { "name": "Refurbished", "values": [30, 45, 70] }
+            ],
+            "stack": "sum"
+          }
+        }
+      }
+    ]
+  },
+  "stacked rtl": {
+    "version": 1,
+    "title": "אופני הנהר: מי רוכב",
+    "brief": "Hand-written fixture for stacked charts that read right to left, on the demo template. The organization and all its numbers are invented.",
+    "language": "he",
+    "direction": "rtl",
+    "chartDirection": "rtl",
+    "fields": { "organizationDepartment": "אופני הנהר  |  סיכום עונה" },
+    "slides": [
+      {
+        "pattern": "chart-native",
+        "slots": {
+          "title": "רכיבות לפי סוג רוכב",
+          "chart": {
+            "type": "column",
+            "categories": ["2022", "2023", "2024", "2025"],
+            "series": [
+              { "name": "מנויים", "values": [120, 150, 180, 240] },
+              { "name": "כרטיס יומי", "values": [80, 90, 60, 110] },
+              { "name": "תיירים", "values": [30, 45, 70, 12] }
+            ],
+            "stack": "sum"
+          },
+          "chartDescription": "רכיבות באלפים. כל עמודה היא סך השנה, וחלקיה הם הרוכבים שהרכיבו אותו.",
+          "takeawayText": "המנויים מובילים את הצמיחה."
+        }
+      },
+      {
+        "pattern": "chart-native",
+        "slots": {
+          "title": "חלקם של המנויים גדל",
+          "chart": {
+            "type": "bar",
+            "categories": ["2022", "2023", "2024", "2025"],
+            "series": [
+              { "name": "מנויים", "values": [120, 150, 180, 240] },
+              { "name": "כרטיס יומי", "values": [80, 90, 60, 110] },
+              { "name": "תיירים", "values": [30, 45, 70, 12] }
+            ],
+            "stack": "percent"
+          },
+          "chartDescription": "אותן רכיבות, כל שנה מוערמת ל-100%. המספרים שעל החלקים הם הרכיבות באלפים.",
+          "takeawayText": "שתיים מכל שלוש רכיבות הן של מנוי."
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": ["chart"],
+        "slots": {
+          "title": "הכנסות לפי סניף",
+          "b1Chart": {
+            "type": "bar",
+            "categories": ["צפון", "דרום", "מזרח"],
+            "series": [
+              { "name": "מנויים", "values": [820000, 640000, 410000] },
+              { "name": "כרטיסים", "values": [560000, 720000, 380000] },
+              { "name": "חסויות", "values": [90000, 110000, null] }
+            ],
+            "stack": "sum"
+          }
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": ["chart", "chart"],
+        "slots": {
+          "title": "שתי דרכים לקרוא טבלה אחת",
+          "b1Chart": {
+            "type": "column",
+            "categories": ["אביב", "קיץ", "סתיו"],
+            "series": [
+              { "name": "ימי חול", "values": [42, 58, 37] },
+              { "name": "סופי שבוע", "values": [21, 44, 18] }
+            ],
+            "stack": "sum"
+          },
+          "b1Caption": "רכיבות, באלפים",
+          "b2Chart": {
+            "type": "column",
+            "categories": ["אביב", "קיץ", "סתיו"],
+            "series": [
+              { "name": "ימי חול", "values": [42, 58, 37] },
+              { "name": "סופי שבוע", "values": [21, 44, 18] }
+            ],
+            "stack": "percent"
+          },
+          "b2Caption": "החלוקה בכל עונה"
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": ["chart"],
+        "slots": {
+          "title": "אופניים שנוספו ושהוצאו משימוש",
+          "b1Chart": {
+            "type": "column",
+            "categories": ["2023", "2024", "2025"],
+            "series": [
+              { "name": "אופניים חדשים", "values": [120, 150, 180] },
+              { "name": "הוצאו משימוש", "values": [-40, -20, -60] },
+              { "name": "שופצו", "values": [30, 45, 70] }
+            ],
+            "stack": "sum"
+          }
+        }
+      }
+    ]
+  }
+}

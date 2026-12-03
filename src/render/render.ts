@@ -202,7 +202,7 @@ ${colors?.key}` : assetId;
   // A native chart is two new parts: the chart itself and the workbook that holds its data.
   const partsDir = pres.part.slice(0, pres.part.lastIndexOf('/') + 1);
   let chartCount = 0;
-  const addChart = (chart: ChartValue, slot: ChartSlotDef): string => {
+  const addChart = (chart: ChartValue, slot: ChartSlotDef, frame: { width: number; height: number }): string => {
     let chartPart: string;
     let workbookPart: string;
     do {
@@ -211,7 +211,7 @@ ${colors?.key}` : assetId;
       workbookPart = `${partsDir}embeddings/Microsoft_Excel_Sheet${chartCount}.xlsx`;
     } while (out.has(chartPart) || out.has(workbookPart));
     out.write(workbookPart, buildChartWorkbook(chart, { rightToLeft: chartsMirrored }));
-    out.write(chartPart, openableSizes(buildChartXml(chart, slot, 'rId1', writing.direction, { mirrored: chartsMirrored, ...(language ? { language } : {}) })));
+    out.write(chartPart, openableSizes(buildChartXml(chart, slot, 'rId1', writing.direction, { mirrored: chartsMirrored, frame, ...(language ? { language } : {}) })));
     writeRels(out, chartPart, [{ id: 'rId1', type: WORKBOOK_REL_TYPE, target: relativeTarget(chartPart, workbookPart), external: false }]);
     types.setOverride(chartPart, CHART_CONTENT_TYPE);
     types.ensureDefault('xlsx', WORKBOOK_CONTENT_TYPE);
@@ -385,7 +385,8 @@ ${colors?.key}` : assetId;
         if (!(area.cx > 0 && area.cy > 0)) throw new Error(`slide ${number} / ${slot.name}: the chart slot has no area`);
 
         const sized = free ? slot : chartAtScale(slot, textScale);
-        const chartPart = addChart(action.chart, colors && palette ? recolorChart(sized, colors.map, palette, pageOf()) : sized);
+        // Its frame in points: a stacked chart leaves the number out of a part too short for it.
+        const chartPart = addChart(action.chart, colors && palette ? recolorChart(sized, colors.map, palette, pageOf()) : sized, { width: area.cx / 12700, height: area.cy / 12700 });
         const relId = nextRelId(rels);
         rels.push({ id: relId, type: CHART_REL_TYPE, target: relativeTarget(part, chartPart), external: false });
         const alt = chartAlt(action.chart, language, writing.direction);

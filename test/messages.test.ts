@@ -55,6 +55,11 @@ const SAMPLES: { [C in IssueCode]: IssueValues[C] } = {
   'chart-over-categories': { categories: 12, most: 8 },
   'chart-over-series': { series: 4, most: 3 },
   'chart-format-unknown': { format: '"currency"' },
+  'chart-stack-unknown': { stack: '"stacked"' },
+  'chart-stack-kind': {},
+  'chart-stack-one-series': {},
+  'chart-stack-below-zero': {},
+  'chart-stack-not-whole': {},
   'chart-values-unstated': { numbers: '-5, 12.5, 89', count: 3 },
   'text-details-unstated': { details: 'adopt@example.org, 24/7', count: 2 },
   'word-wider-than-line': { word: 'https://www.example.org/very/long/address', chars: 41 },
@@ -135,7 +140,7 @@ const VARIANTS: Array<[IssueCode, Record<string, string | number | boolean>]> = 
 
 const ISOLATE = (text: string) => `\u2068${text}\u2069`;
 /** Latin words a Hebrew sentence may hold outside an isolate: the names of settings, and the colours of their examples. */
-const LATIN_TERMS = ['colors', 'accent2', 'accent', 'replace', 'items', 'number', 'percent', '1565C0', '0E7C7B'];
+const LATIN_TERMS = ['colors', 'accent2', 'accent', 'replace', 'items', 'number', 'percent', 'stack', 'sum', '1565C0', '0E7C7B'];
 
 function checkSentences(code: IssueCode, values: Record<string, string | number | boolean>): void {
   const en = (EN[code] as (values: unknown) => string)(values);

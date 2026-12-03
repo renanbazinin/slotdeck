@@ -209,3 +209,19 @@ for (const [name, deck] of Object.entries(documentDecks)) {
     assert.deepEqual({ parts: partsHash(file), warnings: warnings.length }, { parts: documentHashes[name], warnings: 0 }, `"${name}" is not what 0.6.5 rendered`);
   });
 }
+
+// Decks with stacked charts, as 0.12.0 drew them (test/fixtures/stacked-0.12.0.json): stacked and
+// 100% stacked columns and bars, on a layout of the template and on slides the software lays out,
+// reading left to right and right to left. A deck stored then renders the same after an upgrade.
+const stackedDecks = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'stacked-0.12.0.json'), 'utf8')) as Record<string, DeckSpec>;
+const stackedHashes: Record<string, string> = {
+  'stacked ltr': 'b5fd04889f372603',
+  'stacked rtl': '6e41f4a4118a2187',
+};
+
+for (const [name, deck] of Object.entries(stackedDecks)) {
+  test(`renders as 0.12.0 did: ${name}`, () => {
+    const { pptx: file, warnings } = renderDeck(demo(), deck, { layout: 'adaptive' });
+    assert.deepEqual({ parts: partsHash(file), warnings: warnings.length }, { parts: stackedHashes[name], warnings: 0 }, `"${name}" is not what 0.12.0 rendered`);
+  });
+}
