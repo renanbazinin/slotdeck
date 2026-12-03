@@ -1,6 +1,7 @@
 // Free slides as a planner meets them: when one may be planned, what the list of patterns says of
 // them, how a plan names their parts, and how a model or a person is told which part something
 // is about. How such a slide is laid out is the work of src/free.
+import { MOST_TABLE_ROWS } from '../deck/continue.ts';
 import { FREE_BLOCK_KINDS, FREE_PATTERN, freeTone } from '../deck/spec.ts';
 import type { HeadingOver } from '../deck/headings.ts';
 import type { DeckSpec, FreeArrange, FreeBlockKind } from '../deck/spec.ts';
@@ -11,7 +12,7 @@ import type { FreeOffer } from '../free/offer.ts';
 import type { Template } from '../render/render.ts';
 import type { SlotDef, TemplateManifest } from '../template/manifest.ts';
 import { planPattern } from './catalog.ts';
-import type { CatalogContext, UsablePattern } from './catalog.ts';
+import type { CatalogContext, PlannedSlot, UsablePattern } from './catalog.ts';
 
 /** A slide of a plan that is a free slide: it lists its parts. */
 export interface FreeEntry {
@@ -165,6 +166,17 @@ export function freeWritePattern(
   // numbers for is given empty, which its schema allows here, and such a part is then not shown.
   const written = usable.pattern.slots.map((slot) => (slot.mode === 'chart' || slot.mode === 'table' ? { ...slot, required: true, mayBeEmpty: true } : slot));
   return { pattern: { ...usable.pattern, slots: written }, base: planned.base };
+}
+
+/**
+ * A free slide's pattern with its table asked for with every row, up to {@link MOST_TABLE_ROWS},
+ * where long tables go on over more slides (`continueTables`) and the table is the slide's one
+ * part: the rows past what the slide holds go on to the slides after it. Any other slide's is as it was.
+ */
+export function tableGoingOn(pattern: UsablePattern, blocks: readonly FreeBlockKind[], goesOn: boolean): UsablePattern {
+  if (!goesOn || blocks.length !== 1 || blocks[0] !== 'table') return pattern;
+  const longer = (rows: number | undefined) => !((rows ?? 0) >= MOST_TABLE_ROWS);
+  return { ...pattern, slots: pattern.slots.map((planned): PlannedSlot => (planned.mode === 'table' && planned.slot.kind === 'table' && longer(planned.slot.maxRows) ? { ...planned, slot: { ...planned.slot, maxRows: MOST_TABLE_ROWS } } : planned)) };
 }
 
 /** The parts of a stored free slide that are kinds of part at all, and one text when none is. */

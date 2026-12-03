@@ -1,2 +1,2 @@
 /** The version of slotdeck, as its package states it. A file it renders with `properties` carries it. */
-export const SLOTDECK_VERSION = '0.13.0';
+export const SLOTDECK_VERSION = '0.14.0';

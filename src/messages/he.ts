@@ -94,6 +94,7 @@ export const HE: IssueCatalogue = {
   'table-over-columns': (v) => `בטבלה יש ${columns(v.columns)}, ובתיבה יש מקום ${joined('ל', columns(v.most))}`,
   'table-over-rows': (v) => `בטבלה יש ${lines(v.rows)}, ובתיבה יש מקום ${joined('ל', lines(v.most))}`,
   'table-cell-long': (v) => `תא בטבלה באורך ${characters(v.chars)}, ובתא יש מקום ${joined('ל', aboutCharacters(v.most))}`,
+  'table-continued': (v) => `הטבלה נמשכת על פני ${v.slides} שקפים, השקף הזה ${v.slides === 2 ? 'והשקף שאחריו' : `ו-${v.slides - 1} השקפים שאחריו`}, עם ${lines(v.rows)} בסך הכול ושורת הכותרת בכל אחד מהם`,
   'chart-over-categories': (v) =>
     `בתרשים יש ${count(v.categories, 'קטגוריה', 'קטגוריות', 'אחת')}, ובתיבה יש מקום ${joined('ל', count(v.most, 'קטגוריה', 'קטגוריות', 'אחת'))}`,
   'chart-over-series': (v) => `בתרשים יש ${count(v.series, 'סדרה', 'סדרות', 'אחת')}, ובתיבה יש מקום ${joined('ל', count(v.most, 'סדרה', 'סדרות', 'אחת'))}`,

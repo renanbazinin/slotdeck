@@ -1,3 +1,4 @@
+import { continuedDeck, renumbered, withLongTables } from '../deck/continue.ts';
 import { DeckValidationError, validateDeck } from '../deck/validate.ts';
 import type { Issue } from '../deck/validate.ts';
 import { keptGaps, statedNumbers, unstatedChartValues, unstatedDetails } from '../deck/numbers.ts';
@@ -97,7 +98,7 @@ import {
   withoutColorCodes,
 } from './plan.ts';
 import type { PlanOptions, SlideTextFit } from './plan.ts';
-import { MOST_PHOTOS, freeKnown, freeLine, freeOnOffer, freeTurnedOff, freeWritePattern, kindsUsed, namesFree } from './free.ts';
+import { MOST_PHOTOS, freeKnown, freeLine, freeOnOffer, freeTurnedOff, freeWritePattern, kindsUsed, namesFree, tableGoingOn } from './free.ts';
 import { usedLayouts } from './layouts.ts';
 import { partOf } from './parts.ts';
 import {
@@ -509,8 +510,10 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
   const freeNamed = (namesFree(options.deckPatterns) || namesFree(deck.patterns)) && freeKnown(template);
   // Free slides are laid out and checked on the template as it was loaded.
   const loaded = template;
-  // The deck's own layouts are built onto the template, so its slides can be rewritten like any other.
+  // The deck's own layouts are built onto the template, so its slides can be rewritten like any
+  // other. Where long tables go on over more slides, a layout's table is written with every row.
   template = withLayouts(template, deck.layouts);
+  if (options.continueTables === true) template = withLongTables(template);
   const { manifest } = template;
   const measure = measurerFor(template);
   const layout = options.layout ?? 'strict';
@@ -1160,8 +1163,9 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
       const lengths = need === undefined ? undefined : besideAt >= 0 ? { [`b${besideAt + 1}Text`]: need } : freeLengths(shape.blocks, need);
       const names = new Set(Object.keys(lengths ?? {}));
       const planned = freeWritePattern(loaded, { direction, textScale }, { blocks: shape.blocks, arrange, base: before?.base, lengths, ...paragraphsFor(carry, names) }, context, skip, heldParts(shape));
-      // A chart or a table that is offered with what it holds is asked for at the size it has.
-      const written = 'reason' in planned ? planned : { ...planned, pattern: roomAsHeld(planned.pattern, current) };
+      // A chart or a table that is offered with what it holds is asked for at the size it has, and
+      // a table that is the slide's one part with every row, where tables go on over more slides.
+      const written = 'reason' in planned ? planned : { ...planned, pattern: tableGoingOn(roomAsHeld(planned.pattern, current), shape.blocks, options.continueTables === true) };
       return { shape, moved, carried, current, written, names };
     };
     let images = entry.images;
@@ -1406,13 +1410,21 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
     if (options.colors === undefined) return next;
     return recolored ? recolorSlides(next, storedColors(options.colors), recolored) : recolorDeck(next, options.colors);
   };
-  const result = (edited: DeckSpec, rewritten: number[], warnings: Issue[]): EditResult => ({
-    deck: edited,
-    summary: plan.summary,
-    rewritten,
-    ...(recolored ? { recolored } : {}),
-    warnings: [...warnings, ...notes],
-  });
+  const result = (edited: DeckSpec, rewritten: number[], warnings: Issue[]): EditResult => {
+    if (options.continueTables !== true) return { deck: edited, summary: plan.summary, rewritten, ...(recolored ? { recolored } : {}), warnings: [...warnings, ...notes] };
+    // Its long tables go on over the slides after them. Every slide of a table that was written, or
+    // that goes on now, is among those rewritten; what is said of a slide is said of its first.
+    const made = continuedDeck(loaded, edited);
+    const first = (slide: number) => made.first[slide - 1] ?? slide;
+    const partsOf = (slide: number) => made.from.flatMap((source, at) => (source === slide ? [at + 1] : []));
+    return {
+      deck: made.deck,
+      summary: plan.summary,
+      rewritten: [...new Set([...rewritten, ...made.tables.keys()].flatMap(partsOf))].sort((a, b) => a - b),
+      ...(recolored ? { recolored: recolored.flatMap(partsOf) } : {}),
+      warnings: [...[...warnings, ...notes].map((issue) => renumbered(issue, first)), ...made.told],
+    };
+  };
 
   if (jobs.length === 0) {
     // Reordering and deleting need no writing. What the check says of the deck as a whole is still
@@ -1505,6 +1517,7 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
     measure,
     review: reviewWith(options),
     ...(told.length > 0 || keptChecks.length > 0 ? { notes: lengthNotes } : {}),
+    ...(options.continueTables === true ? { continued: (given: DeckSpec) => continuedDeck(loaded, given) } : {}),
     layout,
     maxRepairs: options.maxRepairs ?? 2,
     onRepair: (attempt, issues) => options.onProgress?.({ stage: 'repair', attempt, issues }),

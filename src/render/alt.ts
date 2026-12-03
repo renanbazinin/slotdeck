@@ -14,6 +14,7 @@ const WORDS = {
     missing: 'no value',
     table: 'Table',
     rows: (count: number) => (count === 1 ? '1 row' : `${count} rows`),
+    continued: '(cont.)',
   },
   he: {
     chart: { column: 'תרשים עמודות', bar: 'תרשים פסים', line: 'תרשים קו', pie: 'תרשים עוגה' } satisfies Record<ChartType, string>,
@@ -23,11 +24,15 @@ const WORDS = {
     missing: 'אין נתון',
     table: 'טבלה',
     rows: (count: number) => (count === 1 ? 'שורה אחת' : `${count} שורות`),
+    continued: '(המשך)',
   },
 };
 
 /** The words for a deck: Hebrew for a deck in Hebrew that reads right to left, and English for any other. */
 const wordsFor = (language: string | undefined, direction: Direction | undefined) => (direction === 'rtl' && /^(he|iw)([-_]|$)/i.test((language ?? '').trim()) ? WORDS.he : WORDS.en);
+
+/** What the title of a slide that carries on a table from the slide before says after it: "(cont.)", or "(המשך)" in a Hebrew deck. From 0.14.0. */
+export const continuedWord = (language: string | undefined, direction: Direction | undefined): string => wordsFor(language, direction).continued;
 
 /**
  * What a chart shows, for a screen reader: its kind, and every series with its value at each

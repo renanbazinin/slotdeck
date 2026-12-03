@@ -3,6 +3,64 @@
 What changed in each version, newest first, with what to do when upgrading. The version you have installed is
 in `node_modules/slotdeck/package.json`.
 
+## 0.14.0
+
+Long tables go on over the next slides. With `continueTables: true` the writer is asked for every row of a
+table, up to 40, and code shares them out over the table's slide and the slides after it, the header row on
+each and "(cont.)" after each later title. Off unless set: no stored deck or manifest changes, and a deck
+planned without the option is planned as before.
+
+### Added
+
+- **`continueTables` of `PlanOptions`**, for `planDeck`, `planOutline`, `writeDeck`, `planEdit`,
+  `generateDeck` and `editDeck`.
+  - The outline and the writer are told that a layout's table takes up to 40 rows (`MOST_TABLE_ROWS`), and so
+    is the writer of a free slide whose one part is its table. A longer table goes back to be written shorter,
+    told `the table has 45 rows; the slot fits 40`.
+  - A draft is checked, and reviewed, as it will be made. A long table is not sent back for its rows, and what
+    is said of a later slide of the table (a title that "(cont.)" makes too long) is said of the table's slide.
+  - How many rows a slide holds: a layout's slide, its table slot's `maxRows`; a free slide whose one part is
+    its table, the rows such a slide reads well with (14 alone on the demo template). 0.13.0 told the writer of
+    that free slide 14 rows and set the text of a longer table smaller, down to 6 pt.
+  - The rows are shared out as evenly as they go over as few slides as hold them: 10 rows of 4 a slide are 4, 3
+    and 3. Each slide has the header row, every other slot of the slide (a footnote, a caption) and, after the
+    first, its title with "(cont.)", or "(המשך)" in a deck in Hebrew read from the right. The passages of a
+    document stay on the first.
+  - The slides are slides of the deck, on top of a number of slides that was asked for. A warning with the code
+    `table-continued` says so on the table's first slide, and every other warning names the slide it is on now.
+  - A table from a document keeps every row. 0.13.0 wrote a table of 12 rows from a document into a slot of 3 as
+    3 rows, and said nothing.
+  - A change that makes a table long (`planEdit`) sets it over more slides. `rewritten` names every slide of it,
+    and `recolored` every slide of a table it names.
+- **`continueTables(template, deck)` and `MOST_TABLE_ROWS`**, for an app that builds its decks itself: the deck
+  with its long tables set over more slides, as the planner sets them. Synchronous, no model. See "Long tables"
+  in [deck-format.md](deck-format.md).
+- **A warning with a code**, `table-continued` (`rows`, `slides`). `formatIssue` says it in Hebrew.
+- **The chat tools' option `continueTables`.** With it `slide_count` says that only a long table adds slides,
+  and `tools.instructions` has one more line: pass every row on, and leave none out. Without it both are as in
+  0.13.0.
+
+### Upgrading from 0.13.0
+
+- **Nothing has to change.** The option is off unless `true`, and every stored deck renders the same file.
+- **To have long tables go on**, pass `continueTables: true` where the app plans and changes decks, or to the
+  chat tools. An app that keeps a copy of the tools' instructions takes them from `tools.instructions` again.
+  See [prompts/upgrade-0.14.0.md](prompts/upgrade-0.14.0.md), a prompt for the app's coding agent.
+
+### Known
+
+- A slide with two tables, and a free slide with other parts beside its table, stay as they were: such a free
+  slide sets a long table's text smaller, down to 6 pt.
+- Each slide of a free slide's table is laid out by itself: the widths of its columns, which columns of numbers
+  are set to the right, and the size of its text follow the rows on that slide, and may differ from the slide
+  before. A layout's table keeps equal columns on every slide.
+- A layout's slide holds the rows its manifest says. A `maxRows` set by hand to more than the table's box holds
+  goes on at that number, and the table still leaves its box.
+- A change sees each slide of a table as a slide of its own: rows added to the first slide are added there, and
+  that slide is set over more slides again.
+- Only a deck in Hebrew read from the right says "(המשך)": every other language, Arabic among them, says
+  "(cont.)".
+
 ## 0.13.0
 
 A line over columns, and a timeline down the slide. A column chart can draw a series as a line over its

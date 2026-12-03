@@ -35,6 +35,7 @@ export type { GeminiImageOptions, GeminiOptions } from './llm/gemini.ts';
 // Decks.
 export { DeckValidationError, validateDeck } from './deck/validate.ts';
 export type { Issue, LayoutMode, ValidateOptions } from './deck/validate.ts';
+export { MOST_TABLE_ROWS, continueTables } from './deck/continue.ts';
 
 // Warnings and notes in a person's language.
 export { ISSUE_CODES } from './messages/codes.ts';

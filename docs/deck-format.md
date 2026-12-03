@@ -199,9 +199,38 @@ A `TableValue`:
   it. A row that is one merged cell among the body rows, such as the heading of a group, is passed over. One
   merged cell at the top is the header itself unless the row under it is a row of headings: then it is a title
   over the table, and the row under it supplies the header style. A header two rows deep supplies its last row.
-- Limits (`maxColumns`, `maxRows`, `maxCellChars`) are soft.
+- Limits (`maxColumns`, `maxRows`, `maxCellChars`) are soft. A table longer than its slide holds can go on over
+  the slides after it (see "Long tables" below).
 - From 0.7.0 the table's frame carries alternative text that says its headings and how many rows it has, such as
   "Table: Station, Docks; 2 rows", in Hebrew for a deck in Hebrew that reads right to left.
+
+#### Long tables
+
+From 0.14.0 a table longer than its slide holds can go on over the slides after it. The slides are made by
+code, never by the model, and only where an app asks for them:
+
+- `continueTables(template, deck)` returns the deck with each such table set over more slides.
+- The planner does it with `continueTables: true` (`planDeck`, `writeDeck`, `planEdit`, `generateDeck`,
+  `editDeck`, and the chat tools' option of the same name). The writer is then asked for every row, up to 40
+  (`MOST_TABLE_ROWS`), and a longer table goes back to be written shorter.
+
+The slides are slides of the deck like any other: a deck that is stored, rendered and changed later has them,
+and `renderDeck` draws one slide for each `SlideSpec`, as it always has.
+
+- **How the rows go.** A layout's slide holds the rows of its table slot's `maxRows`. A free slide whose one
+  part is the table holds the rows such a slide reads well with, which is 14 alone on the demo template. The
+  rows are shared out as evenly as they go over as few slides as hold them: 10 rows of 4 a slide are 4, 3 and 3.
+- **What each slide has.** The table's header row stands on each slide, and the title of each later slide ends
+  in "(cont.)", or "(המשך)" in a deck in Hebrew read from the right. Every other slot is the slide's own, on each
+  of them: a footnote, a source or a caption stands under every part of the table. The passages of a document
+  that the slide carries stay on its first slide.
+- **What stays as it is.** A table within its rows, a slide with two tables, a free slide with other parts beside
+  its table, and every deck made without the option. Such a free slide sets its text smaller, as before.
+- **How the planner says it.** With the option, the planner's warnings say `table-continued` on the table's
+  first slide: "the table's 12 rows go on over 3 slides, this one and the next 2, with its header on each".
+  What it says of the slides after it is said of the slides they are now.
+- **Slide counts.** Such slides come on top of a number of slides that was asked for: a deck of 8 slides asked
+  for, with a table of 12 rows on a slide that holds 4, has 10.
 
 ### Chart slot
 
