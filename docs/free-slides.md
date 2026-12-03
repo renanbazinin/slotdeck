@@ -229,7 +229,7 @@ Four wishes can be stated in `arrange`:
 
 | Field | Values | Meaning |
 | --- | --- | --- |
-| `columns` | whole number from 1 | How many blocks stand side by side on one line. |
+| `columns` | whole number from 1 | How many blocks stand side by side on one line. With 1, two or more milestones are a timeline down the slide (from 0.13.0; see "A process, a timeline and a comparison"). |
 | `lead` | `"left"`, `"right"`, `"top"`, `"none"` | The first block is the main one: larger, at that side of the slide or over the others. `none` sets all blocks alike. Left and right are sides of the slide, whatever the reading direction. |
 | `tone` | `"accent"`, `"tint"` | The blocks stand on a band of the template's colour (from 0.8.0; see "A band of colour"). |
 | `grow` | `false` | The slide keeps the template's own text sizes whatever room its blocks leave (from 0.9.0; see "A slide that leaves room"). Left out, a slide that leaves room sets its text larger. |
@@ -367,9 +367,17 @@ and counts as crowded.
   its width from the columns. They are written by the parts' own values, as side by side. A small stacked
   chart keeps its value axis, which says its totals, and shows no numbers. Stacked charts are like charts only
   among charts with the same stack, and charts stacked to 100% share no scale.
+- **A chart of columns and lines** (`as: 'line'` on a series, from 0.13.0) is a chart of its own: it shares no
+  scale with like charts beside it and takes no legend of the slide, and it shows no numbers, small or full, so
+  a small one keeps its value axis. Its value axis reaches its lines where they share it. Where they have an
+  axis of their own, its plot keeps room for that axis's labels at the far side, on the left of a chart that
+  reads right to left, and the axis has as many steps as the columns' axis, each a round amount, so that its
+  labels stand on the columns' gridlines. Where the lines go to a side of nothing the columns do not, the
+  lines' axis has round steps of its own.
 - **Numbers at the bars in place of a value axis is decided once for the slide.** Every small bar and column
-  chart has its numbers at the bars where each of them has room for them and no small line chart or stacked
-  chart stands among them (a line carries no numbers, and a small stack keeps its axis), and none has them
+  chart has its numbers at the bars where each of them has room for them and no small line chart, stacked
+  chart or chart of columns and lines stands among them (a line carries no numbers, and a small stack keeps its
+  axis), and none has them
   otherwise: one slide never shows small charts with
   numbers and no axis beside small charts with an axis and no numbers. A small chart gives the axis up for its
   numbers; one with a value under nothing keeps its axis. A full chart always keeps its axis, so numbers are an
@@ -396,7 +404,7 @@ and counts as crowded.
   instead of an axis, and in a bare chart, a bar chart ends at the largest value itself: the longest bar of the
   group uses the whole of its plot. A group also shares the way its numbers are written.
 - **One legend for a slide of like charts.** When every block of a slide besides its notes is a chart, none of
-  them a pie, and all show the same two or more series, the slide says once what the colours stand for: a key
+  them a pie or a chart of columns and lines, and all show the same two or more series, the slide says once what the colours stand for: a key
   and a name for each series on a strip at the top of the room, from the edge reading starts at, and no legend
   in any chart. Every plot has the room its own legend took. Among other blocks, or where the series differ,
   each chart keeps its legend.
@@ -503,6 +511,17 @@ freeSlide({
 - **A milestone** is a dot on a line. Its date (`when`: a date, a quarter, a year) stands over the line, bold,
   in the colour of the dots where that reads on the slide; its heading and an optional text stand under it. One
   line runs under each row of milestones, from the first to the end of the last.
+- **A timeline down the slide** (from 0.13.0). Two or more milestones asked to stand one under the other
+  (`arrange.columns: 1`) are drawn as a vertical timeline. Their dots stand at the start edge of the slide (at
+  the right in a deck read from the right), and one thin line runs through the middle of the dots, from the
+  first to the last. Each date stands beside its dot, level with it; the heading and the text stand under the
+  date, past the dots, across the rest of the width, so that a sentence fits on a line or two. The rows are
+  equally high: as high as the fullest milestone asks, or the least height of a milestone where that is more.
+  Where the room holds less (six under a title), the dates, headings and texts are set smaller, down to three
+  fifths. Where another block stands between milestones, each run of
+  milestones has its own line, and none crosses the block. Seven or more that the room does not hold in one
+  column are set out two or more side by side, each row a line across the slide, as before 0.13.0; so is one
+  milestone asked to stand in one column.
 - **An option** is a column: a name, a short bar, and a list of points in the template's list style, on the
   template's panel. Where one option of the slide has a `badge` and another has none, the one with the badge
   is picked out: its panel is filled in the template's main colour, and its badge, name, points and bullets
@@ -994,8 +1013,9 @@ the conditions above decide only what a new slide may be.
 - A free slide is laid out by rules, not by taste. It is tidy and in the template's look; it is not the work
   of a designer, and a designed pattern is the better slide wherever one fits.
 - Blocks are set out in the order given. There is no free placement by coordinates.
-- A phase, a milestone and an option are drawn one way each. There is no vertical timeline, no arrow between
-  cards, and no matrix of two by two.
+- A phase and an option are drawn one way each, and a milestone two ways: along a line across the slide, or
+  one under the other (`arrange.columns: 1`, from 0.13.0). There is no arrow between cards, and no matrix of
+  two by two.
 - A band of colour (`arrange.tone`) is as high as the boxes drawn on it. A short text alone keeps the box of a
   text alone, so its band is higher than its lines: a quotation or a note says one sentence better there.
 - A free slide has no row of items to vary: its blocks are its items. `items` is ignored on it.

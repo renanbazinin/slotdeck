@@ -444,6 +444,8 @@ export interface ChartDrawn {
    * the scale its own values give it.
    */
   axis?: { max: number; step?: number; min?: number };
+  /** The same for the value axis of its own that the lines of a chart of columns and lines can have. Left out, PowerPoint sets it. From 0.13.0. */
+  lineAxis?: { max: number; step?: number; min?: number };
   /** The numbers are written at the bars. Left out: as the slot's `detail` says. */
   numbers?: boolean;
   /** `false`: no value axis is drawn, because the numbers at the bars say it all. */

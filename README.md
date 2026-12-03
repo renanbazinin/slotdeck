@@ -288,7 +288,8 @@ the layout stays:
   proportions inside the frame; `box` gives it a larger area than the sample picture's.
 - **Charts**: a chart slot takes `{ type, categories, series, format }` and becomes a native PowerPoint chart
   (`column`, `bar`, `line` or `pie`) with its data in an embedded workbook, so it can be changed with Edit Data.
-  A column or bar chart can stack its series, as amounts or to 100% (`stack`).
+  A column or bar chart can stack its series, as amounts or to 100% (`stack`), and a column chart can draw a
+  series as a line over its columns, on an axis of its own where it needs one (`as: 'line'`).
   The slot points at the sample picture of a chart, which the real chart replaces. Colours, font and line colour
   come from the manifest. Bars start at zero.
 - **Number patterns**: `figures: true` marks a pattern built around numbers.

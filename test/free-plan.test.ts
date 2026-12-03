@@ -66,7 +66,7 @@ const freeEntry = (purpose: string, shows: Array<[kind: string, number: number]>
   entry('free', purpose, { shows: shows.map(([kind, number]) => ({ kind, number })), shows_main: main, side_by_side: side });
 const outlineOf = (...slides: unknown[]) => ({ title: 'Dogs', slides });
 
-const KINDS = 'text (running text, with a heading when there are several), list (a list of short points), card (a heading and a short text in a box), step (a numbered step: a heading and a short text), phase (one link of a process, drawn as a chain of arrows: its name on the arrow and a short text under it. For three to six phases that follow one another), milestone (one point on a timeline: when, what happened, and a short text. For three to six dated events in order), option (one of two to four things set side by side to compare: its name and a few short points; the recommended one may carry a badge), quote (a quotation), note (one highlighted line across the slide, for the bottom line), photo (a photo)';
+const KINDS = 'text (running text, with a heading when there are several), list (a list of short points), card (a heading and a short text in a box), step (a numbered step: a heading and a short text), phase (one link of a process, drawn as a chain of arrows: its name on the arrow and a short text under it. For three to six phases that follow one another), milestone (one point on a timeline: when, what happened, and a short text. For three to six dated events in order; with side_by_side 1 they stand one under the other as a vertical timeline, with room for a sentence each), option (one of two to four things set side by side to compare: its name and a few short points; the recommended one may carry a badge), quote (a quotation), note (one highlighted line across the slide, for the bottom line), photo (a photo)';
 // The brief of the fixture has no number, so neither charts nor tables are on offer: of the three, the line names pictures alone.
 const FREE_LINE =
   `- free: A slide the software lays out itself from the parts you name in "shows", any number of each: ${KINDS}. ` +
@@ -676,7 +676,9 @@ test('a free slide of many parts is written by a call of its own, as arrays of l
   assert.deepEqual(Object.keys(charts.items?.properties ?? {}), ['block', 'caption', 'categories', 'format', 'series', 'stack', 'type']);
   assert.deepEqual(charts.items?.required, ['block', 'caption', 'categories', 'format', 'series', 'stack', 'type']);
   assert.deepEqual(charts.items?.properties.block, { type: 'integer', description: 'The number of the part this item is, counting every part of the slide from 1.' });
-  assert.deepEqual(Object.keys(charts.items?.properties.series?.items?.properties ?? {}), ['name', 'values']);
+  // From 0.13.0 a series may be drawn as a line over columns, in a format of its own: neither is required.
+  assert.deepEqual(Object.keys(charts.items?.properties.series?.items?.properties ?? {}), ['name', 'values', 'as', 'format']);
+  assert.deepEqual(charts.items?.properties.series?.items?.required, ['name', 'values']);
   assert.match(charts.items?.properties.caption?.description ?? '', /^What it shows, in a few words\. Give one to every chart of the slide, or to none\. at most \d+ characters\. "" for none$/);
   const note = schema.properties.r02 as Schema;
   assert.equal(note.description, 'Exactly 1 note: part 13.');

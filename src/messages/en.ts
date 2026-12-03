@@ -48,6 +48,8 @@ export const EN: IssueCatalogue = {
   'chart-stack-one-series': () => 'the chart has one series, so there is nothing to stack; "stack" is ignored',
   'chart-stack-below-zero': () => 'a chart with a value below zero is not stacked to 100%; "stack" is ignored',
   'chart-stack-not-whole': () => 'the percentages of the chart do not add up to 100 in every category, so it is not stacked to 100%; "stack" is ignored',
+  'chart-line-ignored': (v) => `"as" ${v.as} is ignored; a series is drawn as a line only with "as": "line", in a column chart that keeps at least one series of columns`,
+  'chart-line-format': (v) => `the line ${v.series} is left out: the lines of a chart stand on one axis, in the format of the first line (${v.format}), and it is in another`,
   'chart-values-unstated': (v) => `chart values not stated in the brief: ${v.numbers}. Check them before using the deck.`,
   'text-details-unstated': (v) => `${v.count === 1 ? 'a detail' : 'details'} not stated in the brief: ${v.details}. Check ${v.count === 1 ? 'it' : 'them'} before using the deck.`,
   'word-wider-than-line': (v) => `"${v.word}" (${characters(v.chars)}) is wider than a line of its box, so PowerPoint breaks it inside the word`,

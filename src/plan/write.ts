@@ -2,7 +2,7 @@
 // a set of slides, turning its answer into slide specs, and sending drafts back for repair.
 import { validateDeck } from '../deck/validate.ts';
 import type { Issue, LayoutMode, ValidateOptions } from '../deck/validate.ts';
-import { FREE_PATTERN, isChartValue, isFreeSlide, isImageRef, isTableValue, stackRefusal, toParagraphs } from '../deck/spec.ts';
+import { FREE_PATTERN, columnsOf, isChartValue, isFreeSlide, isImageRef, isTableValue, stackRefusal, toParagraphs } from '../deck/spec.ts';
 import type { DeckSpec, FreeArrange, FreeBlockKind, ImageRef, SlideSpec, SlotValue } from '../deck/spec.ts';
 import { FREE_PARTS, describeBlocks, freeContent, freeSlide, freeSlotName, freeSlots } from '../free/blocks.ts';
 import type { FreeBlockContent } from '../free/blocks.ts';
@@ -114,21 +114,27 @@ export function toSlide(pattern: UsablePattern, content: unknown, context: Catal
       const chart = (typeof value === 'object' ? value : {}) as { type?: unknown; categories?: unknown; series?: unknown; format?: unknown; stack?: unknown };
       const type = chart.type === 'bar' || chart.type === 'line' || chart.type === 'pie' ? chart.type : 'column';
       const categories = (Array.isArray(chart.categories) ? chart.categories : []).map(cleanText);
-      const series = (Array.isArray(chart.series) ? chart.series : []).map((entry) => {
-        const item = (entry ?? {}) as { name?: unknown; values?: unknown };
+      const items = (Array.isArray(chart.series) ? chart.series : []).map((entry) => (entry ?? {}) as { name?: unknown; values?: unknown; as?: unknown; format?: unknown });
+      // A series is kept as a line only where that makes a chart of columns and lines; its format only where it is not the chart's.
+      const lines = items.filter((item) => item.as === 'line').length;
+      const combo = type === 'column' && lines > 0 && lines < items.length;
+      const series = items.map((item) => {
         // Lengths are left as the model gave them: a short series is a problem to send back, not to pad.
         // A value the model says is not known (null) stays a gap, where Number would make it 0.
         const values = (Array.isArray(item.values) ? item.values : []).map((number: unknown) => (number === null ? null : Number(number)));
-        return { name: cleanText(item.name), values: values.filter((number) => number === null || Number.isFinite(number)) };
+        const line = combo && item.as === 'line';
+        const own = line && (item.format === 'number' || item.format === 'percent') && item.format !== (chart.format === 'percent' ? 'percent' : 'number') ? (item.format as 'number' | 'percent') : undefined;
+        return { name: cleanText(item.name), values: values.filter((number) => number === null || Number.isFinite(number)), ...(line ? { as: 'line' as const } : {}), ...(own ? { format: own } : {}) };
       });
       if (categories.length === 0 || series.length === 0) continue;
       // A stack no values could draw (asked of a line, a pie or one series) is left out: the chart is
       // drawn side by side either way, and no warning is sent back for it. One that its values refuse
       // (a value under nothing, shares that do not add up to 100) is kept: the check says why, the
       // writer is asked again, and a change that puts back a chart's unknown values can draw it.
+      // In a chart of columns and lines the columns alone are stacked.
       const format = chart.format === 'percent' ? { format: 'percent' as const } : {};
       const asked = chart.stack === 'sum' || chart.stack === 'percent' ? chart.stack : undefined;
-      const refused = asked ? stackRefusal({ type, series, stack: asked, ...format }) : undefined;
+      const refused = asked ? stackRefusal(columnsOf({ type, series, stack: asked, ...format })) : undefined;
       const stack = asked && (refused === undefined || refused === 'below-zero' || refused === 'not-whole') ? asked : undefined;
       slots[planned.slot.name] = { type, categories, series, ...format, ...(stack ? { stack } : {}) };
     } else if (planned.mode === 'photo') {

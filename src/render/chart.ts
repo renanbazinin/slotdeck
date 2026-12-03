@@ -2,7 +2,7 @@
 // data so the chart can be edited with "Edit Data".
 import { strToU8, zipSync } from 'fflate';
 import { contrast, mix } from '../color/space.ts';
-import { knownValues, stackEnds, stackOf } from '../deck/spec.ts';
+import { columnsOf, comboOf, knownValues, stackEnds, stackOf } from '../deck/spec.ts';
 import type { ChartValue } from '../deck/spec.ts';
 import { XML_HEADER, escapeXmlAttr } from '../pptx/xml.ts';
 import type { ChartSlotDef, Direction } from '../template/manifest.ts';
@@ -240,9 +240,11 @@ export function axisLabels(axis: { min?: number | undefined; max: number; step?:
  * names of its categories, for its value axis when one is shown (`axis`: how many characters
  * its longest label has), for the numbers at its bars when they are written (`numbers`: how
  * many characters the longest has), and for a legend of its own. Left to itself PowerPoint
- * keeps more than a small chart can spare, and the plot is under half of its frame.
+ * keeps more than a small chart can spare, and the plot is under half of its frame. `farAxis` is
+ * the longest label of a second value axis at the far side of columns, as the lines of a chart of
+ * columns and lines can have.
  */
-export function plotMargins(chart: { horizontal: boolean; size: number; names: number; axis?: number | undefined; numbers?: number | undefined; legend: boolean }): { left: number; right: number; top: number; bottom: number } {
+export function plotMargins(chart: { horizontal: boolean; size: number; names: number; axis?: number | undefined; numbers?: number | undefined; legend: boolean; farAxis?: number | undefined }): { left: number; right: number; top: number; bottom: number } {
   const s = chart.size;
   const legend = chart.legend ? 1.9 * s : 0;
   if (chart.horizontal) {
@@ -257,7 +259,7 @@ export function plotMargins(chart: { horizontal: boolean; size: number; names: n
   }
   return {
     left: chart.axis !== undefined ? (chart.axis * 0.55 + 1) * s : 0.4 * s,
-    right: 0.5 * s,
+    right: chart.farAxis !== undefined ? (chart.farAxis * 0.55 + 1) * s : 0.5 * s,
     // A number over a column takes a line and a little air; a name under it the same, as PowerPoint
     // sets them: with less, the names are cut at the foot of the frame. A legend under the names
     // leaves them its own air; without one the names keep a little more, or their descenders
@@ -349,10 +351,16 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   const color = (index: number) => (drawn ? seriesColor(colors, index, drawn.ground ?? 'FFFFFF') : (colors[index % colors.length] as string));
   const lineColor = slot.lineColor ?? 'D9D9D9';
   const percent = chart.format === 'percent';
-  const values = knownValues(chart);
+  // A chart of columns with lines over them (from 0.13.0): its columns are drawn as a column chart's
+  // are, and its lines over them, on the columns' value axis or on one of their own at the far side.
+  const combo = comboOf(chart);
+  const columns = columnsOf(chart);
+  const isLine = (index: number) => chart.type === 'line' || (combo?.lines.includes(index) ?? false);
+  // The values the value axis is read by: those of the columns alone where the lines have an axis of their own.
+  const values = knownValues(combo?.ownAxis ? columns : chart);
   // The series of a stacked chart stand on each other: its axis is read by where its stacks end.
-  const stack = stackOf(chart);
-  const ends = stack ? stackEnds(chart) : [];
+  const stack = stackOf(columns);
+  const ends = stack ? stackEnds(columns) : [];
   const totals = ends.flatMap((each) => [each.up, each.down]).filter((total) => total !== 0);
   const mirrored = writing.mirrored === true && chart.type !== 'pie';
   // A chart in English is marked as it always was: at the end of its paragraph only.
@@ -363,6 +371,12 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   const look = drawn ? (drawn.look ?? numberLook(values, percent)) : undefined;
   // Shares a stack shows on a slot of a template keep their decimals: 55.5% and 44.5% are not 56% and 45%.
   const format = look ? formatCode(look) : percent ? (stack ? formatCode({ divisor: 1, suffix: '%', decimals: decimalsOf(values) }) : '0"%"') : 'General';
+  // The lines' own axis, where they have one: in the format of the first line, written as the numbers of a chart are.
+  const lineValues = combo?.ownAxis ? knownValues({ series: chart.series.filter((_, at) => combo.lines.includes(at)) }) : [];
+  const lineLook = drawn && combo?.ownAxis ? numberLook(lineValues, combo.format === 'percent') : undefined;
+  const lineFormat = lineLook ? formatCode(lineLook) : combo?.format === 'percent' ? '0"%"' : 'General';
+  const lineEnd = combo?.ownAxis ? drawn?.lineAxis : undefined;
+  const lineStepDecimals = lineLook && lineEnd?.step !== undefined ? ([0, 1, 2, 3].find((decimals) => exactAt((lineEnd.step as number) / lineLook.divisor, decimals)) ?? 2) : undefined;
   const range = ranges(chart);
   const several = chart.series.length > 1;
   // A small chart shows less: `compact` drops the numbers on the bars and the gridlines, `spark`
@@ -375,7 +389,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
     `<c:idx val="${index}"/><c:order val="${index}"/><c:tx>${stringRef(range.name(index), [chart.series[index]?.name ?? ''])}</c:tx>`;
   const seriesData = (index: number) =>
     `<c:cat>${stringRef(range.categories, chart.categories)}</c:cat>` +
-    `<c:val>${numberRef(range.values(index), chart.series[index]?.values ?? [], format)}</c:val>`;
+    `<c:val>${numberRef(range.values(index), chart.series[index]?.values ?? [], combo?.ownAxis && isLine(index) ? lineFormat : format)}</c:val>`;
 
   const axisTicks = '<c:majorTickMark val="none"/><c:minorTickMark val="none"/>';
   const axisText = `${axisTicks}<c:tickLblPos val="nextTo"/>`;
@@ -391,11 +405,16 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   // says, the same for like charts of a slide, and is left out where the numbers stand at the
   // bars. The names of its categories stand upright, every one of them beside a horizontal bar
   // and every so many under columns; under a plot with values below nothing they stand at its foot.
-  const numbers = drawn?.numbers ?? full;
+  // A chart of columns and lines writes no numbers at its columns nor on its lines: its value axes say them.
+  const numbers = !combo && (drawn?.numbers ?? full);
   const size = slot.text?.size ?? 10;
   const below = values.some((value) => value < 0);
   const end = drawn?.axis;
-  const valueShown = drawn && !spark ? `<c:delete val="${drawn.valueAxis === false ? 1 : 0}"/>` : shown;
+  // A spark of columns and lines on two scales keeps both value axes, unlabelled: PowerPoint draws
+  // the series of a deleted second value axis on the scale of the first.
+  const twoScales = spark && !!combo?.ownAxis;
+  const valueShown = twoScales ? '<c:delete val="0"/>' : drawn && !spark ? `<c:delete val="${drawn.valueAxis === false ? 1 : 0}"/>` : shown;
+  const valueText = twoScales ? `${axisTicks}<c:tickLblPos val="none"/>` : axisText;
   // A stack to 100% has an axis of shares, whatever its values are: from nothing to the whole, in quarters where it is left to itself.
   const whole = stack === 'percent';
   const scaling = end ? `<c:max val="${end.max}"/><c:min val="${end.min ?? 0}"/>` : whole ? '<c:max val="1"/><c:min val="0"/>' : zeroBased ? '<c:min val="0"/>' : '';
@@ -410,10 +429,10 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   // upright at the left, opposite the value axis, its first series at the top, as either reader reads it.
   const sideLegend = ownLegend && mirrored;
   /** About how wide the legend's longest entry is, a key and a name, in points. */
-  const legendWide = chart.series.reduce((most, series) => Math.max(most, ((chart.type === 'line' ? 3.2 : 1.6) + series.name.length * 0.5 + 0.8) * size), 0);
+  const legendWide = chart.series.reduce((most, series, index) => Math.max(most, ((isLine(index) ? 3.2 : 1.6) + series.name.length * 0.5 + 0.8) * size), 0);
   /** About how wide the legend's entries are in one line, in points: where it is wider than its frame, PowerPoint sets it over more lines. */
-  const legendRun = chart.series.reduce((sum, series) => sum + ((chart.type === 'line' ? 3.2 : 1.6) + series.name.length * 0.5 + 0.8) * size, 0);
-  const widestOf = (list: readonly number[], decimals?: number) => (look ? list.reduce((most, value) => Math.max(most, shownAs(value, look, decimals).length), 1) : 1);
+  const legendRun = chart.series.reduce((sum, series, index) => sum + ((isLine(index) ? 3.2 : 1.6) + series.name.length * 0.5 + 0.8) * size, 0);
+  const widestOf = (list: readonly number[], decimals?: number, by = look) => (by ? list.reduce((most, value) => Math.max(most, shownAs(value, by, decimals).length), 1) : 1);
   /** The room around the plot of a chart whose place is known: see `plotMargins`. A chart that reads right to left has it mirrored, and its legend follows. */
   const room =
     drawn && chart.type !== 'pie'
@@ -426,6 +445,8 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
           // The numbers of a stack stand on its parts, and take no room beyond the bars.
           numbers: numbers && chart.type !== 'line' && !stack ? widestOf(values) : undefined,
           legend: ownLegend && !sideLegend,
+          // The lines' own axis, at the far side: of the labels the plan gave it, as the first.
+          ...(combo?.ownAxis ? { farAxis: lineEnd ? widestOf(axisLabels(lineEnd), lineStepDecimals, lineLook) : widestOf(lineValues, undefined, lineLook) + 1 } : {}),
         })
       : undefined;
   const margins = room && mirrored ? { ...room, left: room.right + (sideLegend ? legendWide + 0.6 * size : 0), right: room.left } : room;
@@ -452,7 +473,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
     `${shown}<c:axPos val="${horizontal ? (mirrored ? 'r' : 'l') : 'b'}"/><c:numFmt formatCode="General" sourceLinked="0"/>${drawn || (stack && below) ? `${axisTicks}<c:tickLblPos val="${below ? 'low' : 'nextTo'}"/>` : axisText}${axisLine}${drawn ? upright : ''}` +
     `<c:crossAx val="${valueAxisId}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>${drawn ? `<c:tickLblSkip val="${skip(horizontal)}"/>` : ''}<c:noMultiLvlLbl val="0"/></c:catAx>` +
     `<c:valAx><c:axId val="${valueAxisId}"/><c:scaling><c:orientation val="${horizontal && mirrored ? 'maxMin' : 'minMax'}"/>${scaling}</c:scaling>` +
-    `${valueShown}<c:axPos val="${horizontal ? 'b' : mirrored ? 'r' : 'l'}"/>${gridlines}<c:numFmt formatCode="${escapeXmlAttr(axisFormat)}" sourceLinked="0"/>${axisText}` +
+    `${valueShown}<c:axPos val="${horizontal ? 'b' : mirrored ? 'r' : 'l'}"/>${gridlines}<c:numFmt formatCode="${escapeXmlAttr(axisFormat)}" sourceLinked="0"/>${valueText}` +
     `<c:spPr>${noLine}</c:spPr><c:crossAx val="${categoryAxisId}"/><c:crosses val="${horizontal ? 'max' : 'autoZero'}"/><c:crossBetween val="between"/>${majorUnit !== undefined ? `<c:majorUnit val="${majorUnit}"/>` : ''}</c:valAx>`;
   const axisIds = `<c:axId val="${categoryAxisId}"/><c:axId val="${valueAxisId}"/>`;
   /**
@@ -461,12 +482,18 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
    * horizontal bar is at most 2.6 times as thick as the chart's text is high.
    */
   const gapWidth = (horizontal: boolean): number => {
-    // The parts of a stack share one bar: a category has one bar, as in a chart of one series.
-    const beside = stack ? 1 : chart.series.length;
+    // The parts of a stack share one bar: a category has one bar, as in a chart of one series. The lines of a combo have none.
+    const beside = stack ? 1 : columns.series.length;
     const usual = spark ? 40 : beside > 1 ? 80 : 60;
     if (!drawn || spark) return usual;
     return gapBetweenBars({ horizontal, categories: chart.categories.length, beside, width: drawn.width, height: drawn.height, size }, usual);
   };
+
+  /** A series drawn as a line: of a line chart, or over the columns of a combo. */
+  const lineSeries = (index: number) =>
+    `<c:ser>${seriesHead(index)}<c:spPr><a:ln w="${full ? 28575 : spark ? 12700 : 19050}" cap="rnd">${fill(color(index))}<a:round/></a:ln></c:spPr>` +
+    (spark ? '<c:marker><c:symbol val="none"/></c:marker>' : `<c:marker><c:symbol val="circle"/><c:size val="${full ? 6 : 4}"/><c:spPr>${fill(color(index))}${noLine}</c:spPr></c:marker>`) +
+    `${seriesData(index)}<c:smooth val="0"/></c:ser>`;
 
   let plot: string;
   if (chart.type === 'pie') {
@@ -477,14 +504,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
       `<c:pieChart><c:varyColors val="1"/><c:ser>${seriesHead(0)}${slices}${dataLabels(format, numbers ? 'value' : 'none', 'outEnd')}${seriesData(0)}</c:ser>` +
       `<c:firstSliceAng val="0"/></c:pieChart>`;
   } else if (chart.type === 'line') {
-    const series = chart.series
-      .map(
-        (_, index) =>
-          `<c:ser>${seriesHead(index)}<c:spPr><a:ln w="${full ? 28575 : spark ? 12700 : 19050}" cap="rnd">${fill(color(index))}<a:round/></a:ln></c:spPr>` +
-          (spark ? '<c:marker><c:symbol val="none"/></c:marker>' : `<c:marker><c:symbol val="circle"/><c:size val="${full ? 6 : 4}"/><c:spPr>${fill(color(index))}${noLine}</c:spPr></c:marker>`) +
-          `${seriesData(index)}<c:smooth val="0"/></c:ser>`,
-      )
-      .join('');
+    const series = chart.series.map((_, index) => lineSeries(index)).join('');
     plot = `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${dataLabels(format, 'none')}<c:marker val="${spark ? 0 : 1}"/>${axisIds}</c:lineChart>${axes(false)}`;
   } else {
     const horizontal = chart.type === 'bar';
@@ -576,14 +596,34 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
         `<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>`
       );
     };
+    // The series of a combo keep their place among all its series (`idx`, `order`, and their column in the data), lines and columns alike.
     const series = chart.series
-      .map((_, index) => `<c:ser>${seriesHead(index)}<c:spPr>${fill(color(index))}</c:spPr><c:invertIfNegative val="0"/>${stackNumbers(index)}${seriesData(index)}</c:ser>`)
+      .map((_, index) => (isLine(index) ? '' : `<c:ser>${seriesHead(index)}<c:spPr>${fill(color(index))}</c:spPr><c:invertIfNegative val="0"/>${stackNumbers(index)}${seriesData(index)}</c:ser>`))
       .join('');
     // Each series of a stack states its own numbers, in a colour that reads on it: the chart states none for them all.
     const grouping = stack === 'percent' ? 'percentStacked' : stack === 'sum' ? 'stacked' : 'clustered';
+    /**
+     * The lines of a combo, over its columns: on the columns' axes, or on a pair of their own. Their
+     * category axis is not shown, and runs as the columns' does; their value axis stands at the far
+     * side, where it crosses that category axis at its end: on the right, or on the left of a chart
+     * that reads right to left. It has no gridlines: those of the columns' axis are the chart's. It
+     * starts at nothing, as the columns' does, where no line goes under it.
+     */
+    const [lineCategoryAxisId, lineValueAxisId] = [50010003, 50010004];
+    const lines = combo
+      ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${combo.lines.map((index) => lineSeries(index)).join('')}${dataLabels(format, 'none')}<c:marker val="${spark ? 0 : 1}"/>` +
+        `${combo.ownAxis ? `<c:axId val="${lineCategoryAxisId}"/><c:axId val="${lineValueAxisId}"/>` : axisIds}</c:lineChart>`
+      : '';
+    const lineAxes = combo?.ownAxis
+      ? `<c:valAx><c:axId val="${lineValueAxisId}"/><c:scaling><c:orientation val="minMax"/>${lineEnd ? `<c:max val="${lineEnd.max}"/><c:min val="${lineEnd.min ?? 0}"/>` : lineValues.every((value) => value >= 0) ? '<c:min val="0"/>' : ''}</c:scaling>` +
+        `${twoScales ? valueShown : shown}<c:axPos val="${mirrored ? 'l' : 'r'}"/><c:numFmt formatCode="${escapeXmlAttr(lineLook ? formatCode(lineLook, Math.max(lineStepDecimals ?? lineLook.decimals, 0), true) : lineFormat)}" sourceLinked="0"/>${valueText}` +
+        `<c:spPr>${noLine}</c:spPr><c:crossAx val="${lineCategoryAxisId}"/><c:crosses val="max"/><c:crossBetween val="between"/>${lineEnd?.step !== undefined ? `<c:majorUnit val="${lineEnd.step}"/>` : ''}</c:valAx>` +
+        `<c:catAx><c:axId val="${lineCategoryAxisId}"/><c:scaling><c:orientation val="${mirrored ? 'maxMin' : 'minMax'}"/></c:scaling><c:delete val="1"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="0"/>${axisText}` +
+        `<c:crossAx val="${lineValueAxisId}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>`
+      : '';
     plot =
       `<c:barChart><c:barDir val="${horizontal ? 'bar' : 'col'}"/><c:grouping val="${grouping}"/><c:varyColors val="0"/>${series}` +
-      `${stack ? dataLabels(format, 'none') : dataLabels(format, numbers ? 'value' : 'none', 'outEnd')}<c:gapWidth val="${gapWidth(horizontal)}"/>${stack ? '<c:overlap val="100"/>' : ''}${axisIds}</c:barChart>${axes(horizontal)}`;
+      `${stack ? dataLabels(format, 'none') : dataLabels(format, numbers ? 'value' : 'none', 'outEnd')}<c:gapWidth val="${gapWidth(horizontal)}"/>${stack ? '<c:overlap val="100"/>' : ''}${axisIds}</c:barChart>${lines}${axes(horizontal)}${lineAxes}`;
   }
 
   const share = (value: number) => Math.round(value * 10000) / 10000;
@@ -612,7 +652,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
       legendAt = `<c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${share((0.2 * size) / drawn.width)}"/><c:y val="${share(y / drawn.height)}"/></c:manualLayout></c:layout>`;
     } else if (ownLegend) {
       // A key and a name for each series: about how wide the legend is, to set it under the middle of the plot.
-      const wide = chart.series.reduce((sum, series) => sum + ((chart.type === 'line' ? 3.2 : 1.6) + series.name.length * 0.5 + 0.8) * size, 0);
+      const wide = chart.series.reduce((sum, series, index) => sum + ((isLine(index) ? 3.2 : 1.6) + series.name.length * 0.5 + 0.8) * size, 0);
       const x = Math.max(0, Math.min(drawn.width - wide, margins.left + (w - wide) / 2));
       legendAt = `<c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${share(x / drawn.width)}"/><c:y val="${share((drawn.height - 1.75 * size) / drawn.height)}"/></c:manualLayout></c:layout>`;
     }

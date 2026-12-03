@@ -14,7 +14,7 @@ import { said } from '../messages/en.ts';
 import type { Told } from '../messages/en.ts';
 import { DesignError, withLayouts } from '../template/compose.ts';
 import { measurerFor } from '../text/measure.ts';
-import { FREE_BLOCK_KINDS, FREE_PATTERN, isChartValue, isFreeSlide, isImageRef, isTableValue, isTextValue, markedParagraphs, plainText, stackRefusal, toParagraphs } from './spec.ts';
+import { FREE_BLOCK_KINDS, FREE_PATTERN, columnsOf, comboOf, isChartValue, linesApart, isFreeSlide, isImageRef, isTableValue, isTextValue, markedParagraphs, plainText, stackRefusal, toParagraphs } from './spec.ts';
 import type { ChartValue, DeckSpec, ImageRef, SlideSpec, TableValue } from './spec.ts';
 
 export type LayoutMode = 'strict' | 'adaptive';
@@ -229,6 +229,9 @@ export function resolveSlot(
       name: plainText(entry?.name).trim(),
       // A value that is not known (null) stays so: the chart leaves a gap there.
       values: (Array.isArray(entry?.values) ? entry.values : []).map((number: unknown) => (number === null ? null : Number(number))),
+      // A series drawn as a line, and its own format, are kept only where the deck states them: where the chart is no combo, the renderer leaves them be (`comboOf`), and the check says so.
+      ...(entry?.as === 'line' ? { as: 'line' as const } : {}),
+      ...(entry?.format === 'number' || entry?.format === 'percent' ? { format: entry.format } : {}),
     }));
     if (series.length === 0) return { error: 'the chart has no series' };
     // PowerPoint does not open a file that holds a chart of more series than this.
@@ -246,6 +249,9 @@ export function resolveSlot(
     if (value.format === 'percent' || value.format === 'number') chart.format = value.format;
     // A stack is kept as the deck states it: where the chart cannot be drawn so, the renderer draws it without (`stackOf`), and the check says why.
     if (value.stack === 'sum' || value.stack === 'percent') chart.stack = value.stack;
+    // A line in another format than the first line's would be read on that line's axis: it is left out, and the check says so.
+    const apart = linesApart(chart);
+    if (apart.length > 0) chart.series = series.filter((_, at) => !apart.includes(at));
     return { action: { type: 'chart', chart } };
   }
 
@@ -483,9 +489,23 @@ export function checkDeck(manifest: TemplateManifest, deck: DeckSpec, options: V
         }
         // A stack the chart cannot be drawn with is left out, and so is one that names no stack: the chart is drawn side by side, and the deck is told why.
         const stack = (slide.slots[source] as { stack?: unknown } | null | undefined)?.stack;
-        const refused = stackRefusal(action.chart);
+        // In a chart of columns and lines, the columns alone are stacked.
+        const refused = stackRefusal(columnsOf(action.chart));
         if (stack !== undefined && stack !== null && stack !== 'sum' && stack !== 'percent') warn(said('chart-stack-unknown', { stack: String(JSON.stringify(stack)) }));
         else if (refused) warn(said(refused === 'one-series' ? 'chart-stack-one-series' : refused === 'below-zero' ? 'chart-stack-below-zero' : refused === 'not-whole' ? 'chart-stack-not-whole' : 'chart-stack-kind', {}));
+        // A series "as" a line is drawn so only in a combo; "column" is what a series is anyway.
+        const given = (slide.slots[source] as { series?: unknown } | null | undefined)?.series;
+        const asked = (Array.isArray(given) ? given : []).map((entry) => (entry as { as?: unknown } | null | undefined)?.as).filter((as) => as !== undefined && as !== null && as !== 'column');
+        const ignored = asked.find((as) => as !== 'line') ?? (asked.length > 0 && !comboOf(action.chart) ? 'line' : undefined);
+        if (ignored !== undefined) warn(said('chart-line-ignored', { as: String(JSON.stringify(ignored)) }));
+        const raw = slide.slots[source] as { type?: ChartValue['type']; format?: ChartValue['format'] };
+        const entries = (Array.isArray(given) ? given : []) as ChartValue['series'];
+        const first = comboOf(action.chart)?.format;
+        for (const at of linesApart({ type: raw.type as ChartValue['type'], format: raw.format, series: entries })) {
+          warn(said('chart-line-format', { series: String(JSON.stringify(plainText(entries[at]?.name).trim())), format: String(JSON.stringify(first)) }));
+        }
+        const seriesFormat = (Array.isArray(given) ? given : []).map((entry) => (entry as { format?: unknown } | null | undefined)?.format).find((format) => format !== undefined && format !== 'number' && format !== 'percent');
+        if (seriesFormat !== undefined) warn(said('chart-format-unknown', { format: String(JSON.stringify(seriesFormat)) }));
       }
       if (action.type === 'image' && assets && !assets.has(action.image.asset)) {
         issues.push({ severity: 'error', slide: number, slot: source, message: `asset "${action.image.asset}" was not provided` });

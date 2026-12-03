@@ -7,12 +7,12 @@
 import { contrast, mix, readable } from '../color/space.ts';
 import { FREE_PATTERN, freeTone } from '../deck/spec.ts';
 import type { FreeArrange, FreeBlockKind, SlideSpec, SlotValue } from '../deck/spec.ts';
-import { isChartValue, isTableValue, isTextValue, knownValues, plainText, stackEnds, stackOf, toParagraphs } from '../deck/spec.ts';
+import { columnsOf, comboOf, isChartValue, isTableValue, isTextValue, knownValues, linesApart, plainText, stackEnds, stackOf, toParagraphs } from '../deck/spec.ts';
 import type { ChartValue } from '../deck/spec.ts';
 import { headingPlaces, headingsOver } from '../deck/headings.ts';
 import type { HeadingOver } from '../deck/headings.ts';
 import { SET_SHARE, wordWide } from '../text/wide.ts';
-import { NAME_WIDE, gapBetweenBars, numberLook, plotMargins, roundSpan, seriesColor, shownAs } from '../render/chart.ts';
+import { NAME_WIDE, gapBetweenBars, numberLook, plotMargins, roundAxis, roundSpan, seriesColor, shownAs } from '../render/chart.ts';
 import { headingRoom, runInChars, runsIn } from '../render/text.ts';
 import { tableTextSize } from '../render/table.ts';
 import type { ChartDrawn, ChartSlotDef, Direction, ImageSlotDef, PatternDef, SlideBox, SlotDef, TableSlotDef, TextSlotDef } from '../template/manifest.ts';
@@ -690,7 +690,10 @@ const ALIKE = 5;
 const drawable = (value: SlotValue | undefined): ChartValue | undefined => {
   if (!isChartValue(value) || value.categories.length === 0 || value.series.length === 0) return undefined;
   const sound = value.series.every((series) => Array.isArray(series?.values) && series.values.length === value.categories.length && series.values.every((number) => number === null || (typeof number === 'number' && Number.isFinite(number))));
-  return sound && knownValues(value).length > 0 && value.categories.every((category) => typeof category === 'string') ? value : undefined;
+  // The chart as it is drawn: without the lines in another format than the first line's (`linesApart`).
+  const apart = linesApart(value);
+  const drawn = apart.length > 0 ? { ...value, series: value.series.filter((_, at) => !apart.includes(at)) } : value;
+  return sound && knownValues(drawn).length > 0 && value.categories.every((category) => typeof category === 'string') ? drawn : undefined;
 };
 
 /** The paragraphs of a text value. A value that is no text counts as empty: the deck's check reports it. */
@@ -872,7 +875,8 @@ function sharedLegend(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'slots'>, 
   const shown = charts.filter((chart): chart is ChartValue => chart !== undefined);
   const names = shown[0]?.series.map((series) => series.name.trim()) ?? [];
   if (shown.length < 2 || names.length < 2 || names.some((name) => name === '')) return undefined;
-  if (shown.some((chart) => chart.type === 'pie' || chart.series.length !== names.length || chart.series.some((series, at) => series.name.trim() !== names[at]))) return undefined;
+  // A chart of columns and lines keeps its own legend, which says which series is the line.
+  if (shown.some((chart) => chart.type === 'pie' || comboOf(chart) || chart.series.length !== names.length || chart.series.some((series, at) => series.name.trim() !== names[at]))) return undefined;
   const slots = plan.pattern.slots.filter((slot): slot is ChartSlotDef => slot.kind === 'chart');
   if (slots.some((slot) => slot.detail === 'spark')) return undefined;
   const k = kit.slideWidth / 12700 / 960;
@@ -1077,16 +1081,36 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
   };
   /** How high the arrow of a phase is for a heading of so many lines. */
   const arrowHigh = (head: number, lines: number): number => linesHigh(kit.styles.heading, lines, head) + 1.1 * head;
-  /** A milestone at a width: the sizes of its date, its heading and its text, its dot, and the width its texts have. */
+  /**
+   * A milestone at a width: the sizes of its date, its heading and its text, its dot, and the width
+   * its texts have. `lane` is how far its texts start from its start edge, and `cut` how much
+   * narrower than the block they are.
+   */
   const milestoneForm = (w: number) => {
-    const inner = Math.max(1, w - 0.012 * Wpt);
+    const cut = 0.012 * Wpt;
+    const inner = Math.max(1, w - cut);
     const head = Math.max(HARD, Math.min(headN, halfDown(inner / (WIDE * 12))));
     const textSize = Math.max(HARD, Math.min(bodyN, head, halfDown(inner / (WIDE * 20))));
     const dot = clamp(0.7 * head, 6 * k, 14 * k);
     // From the top of the block to the middle of the line the dots stand on: the date, and a little air.
     const axis = LINE * head + 0.35 * head + dot / 2;
-    return { inner, head, textSize, dot, axis, headTop: axis + dot / 2 + 0.45 * head };
+    return { inner, head, textSize, dot, axis, headTop: axis + dot / 2 + 0.45 * head, lane: 0, cut };
   };
+  /**
+   * Milestones asked to stand one under the other (`arrange.columns` 1, from 0.13.0) are a timeline
+   * that runs down the slide: each has its dot in a lane at its start edge, its date beside the dot
+   * and level with it, and its heading and text under the date, past the lane. `scale` sets it
+   * smaller, for rows that are lower than it needs.
+   */
+  const downForm = (w: number, scale = 1) => {
+    const head = Math.max(HARD, halfDown(scale * Math.min(headN, halfDown(w / (WIDE * 12)))));
+    const textSize = Math.max(HARD, Math.min(head, halfDown(scale * Math.min(bodyN, halfDown(w / (WIDE * 20))))));
+    const dot = clamp(0.7 * head, 6 * k, 14 * k);
+    const lane = dot + 0.6 * head;
+    return { inner: Math.max(1, w - lane), head, textSize, dot, axis: (LINE * head) / 2, headTop: LINE * head + 0.1 * head, lane, cut: lane };
+  };
+  /** Whether the slide's milestones were asked to stand one under the other: two or more, one side by side. */
+  const downAsked = slide.arrange?.columns === 1 && kinds.filter((kind) => kind === 'milestone').length >= 2;
   /** An option at a width: its padding, the width inside it, and the sizes of its badge, its heading and its points. */
   const optionForm = (w: number, h = Infinity) => {
     const p = pad(w, h);
@@ -1100,8 +1124,18 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
   const badged = kinds.some((kind, position) => kind === 'option' && has(position + 1, 'option', 'Badge'));
   /** The lines the heading of a phase, a milestone or an option takes on lines of so many characters: one or two. */
   const headLinesOf = (index: number, across: number): number => Math.min(2, headingLines(index, across));
-  /** How high a phase, a milestone or an option needs to be at a width: its parts one under the other, as high as what is written takes. */
-  const flowHeight = (index: number, kind: FreeBlockKind, widthU: number): number | undefined => {
+  /** How high a milestone of a form needs to be, in points: its date, its heading, and its text where it has one. */
+  const milestoneHigh = (index: number, form: ReturnType<typeof milestoneForm>): number => {
+    const heading = linesHigh(kit.styles.heading, headLinesOf(index, perLine(form.inner, form.head)), form.head);
+    const text = has(index, 'milestone', 'Text') ? 0.3 * form.head + cardTextHigh(said(index, 'Text'), form.inner, form.textSize, kit.styles.body) + 0.4 * LINE * form.textSize : 0;
+    return form.headTop + heading + text;
+  };
+  /**
+   * How high a phase, a milestone or an option needs to be at a width: its parts one under the
+   * other, as high as what is written takes. `columns` is the number side by side the slide is
+   * being set out with: milestones asked to stand one under the other are a timeline down the slide.
+   */
+  const flowHeight = (index: number, kind: FreeBlockKind, widthU: number, columns?: number): number | undefined => {
     const w = widthU * Wpt;
     if (kind === 'phase') {
       const form = phaseForm(w);
@@ -1109,12 +1143,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       const text = has(index, kind, 'Text') ? 0.5 * form.textSize + cardTextHigh(said(index, 'Text'), form.under, form.textSize, kit.styles.body) + 0.4 * LINE * form.textSize : 0;
       return (arrow + text) / Wpt;
     }
-    if (kind === 'milestone') {
-      const form = milestoneForm(w);
-      const heading = linesHigh(kit.styles.heading, headLinesOf(index, perLine(form.inner, form.head)), form.head);
-      const text = has(index, kind, 'Text') ? 0.3 * form.head + cardTextHigh(said(index, 'Text'), form.inner, form.textSize, kit.styles.body) + 0.4 * LINE * form.textSize : 0;
-      return (form.headTop + heading + text) / Wpt;
-    }
+    if (kind === 'milestone') return milestoneHigh(index, downAsked && columns === 1 ? downForm(w) : milestoneForm(w)) / Wpt;
     if (kind === 'option') {
       const form = optionForm(w);
       const heading = linesHigh(kit.styles.heading, headLinesOf(index, perLine(form.inner, form.head)), form.head);
@@ -1132,7 +1161,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     arrange: slide.arrange as FreeArrange | undefined,
     rtl,
     noteHeight,
-    needed: (index, kind, width) => cardHeight(index, kind, width) ?? flowHeight(index, kind, width),
+    needed: (index, kind, width, columns) => cardHeight(index, kind, width) ?? flowHeight(index, kind, width, columns),
     likely: (index, kind, width) => cardHeight(index, kind, width, true),
     prose: proseHeight,
     crowded,
@@ -1330,15 +1359,21 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       size = Math.max(context.atLeast?.get(freeSlotName(index, 'Chart')) ?? 0, size);
       if (detail !== 'spark' && size < least - 1e-9) detail = 'spark';
       size = Math.max(HARD, size);
-      const numbers = value ? knownValues(value) : [];
+      // A chart of columns and lines is read on its columns' axis, which reaches its lines too where
+      // they have none of their own (`comboOf`). It is a chart of its own: it shares no axis or look.
+      const combo = value ? comboOf(value) : undefined;
+      const columns = value ? columnsOf(value) : undefined;
+      const lined = value && combo ? knownValues({ series: value.series.filter((_, at) => combo.lines.includes(at)) }) : [];
+      const over = combo?.ownAxis ? [] : lined;
+      const numbers = value ? knownValues(combo?.ownAxis ? (columns as ChartValue) : value) : [];
       // A stacked chart is read by where its stacks end: its bars are as long as their totals, and
       // those of a stack to 100% as long as the whole. Its numbers stand on the parts of its bars.
-      const stack = value ? stackOf(value) : undefined;
-      const ends = value && stack ? stackEnds(value) : [];
-      const totals = ends.flatMap((each) => [each.up, each.down]).filter((total) => total !== 0);
-      const low = stack === 'percent' ? 0 : stack ? ends.reduce((least, each) => Math.min(least, each.down), 0) : numbers.reduce((least, number) => Math.min(least, number), Infinity);
-      const high = stack === 'percent' ? 1 : stack ? ends.reduce((most, each) => Math.max(most, each.up), 0) : numbers.reduce((most, number) => Math.max(most, number), -Infinity);
-      return { place, value, detail, size, numbers, stack, totals, low, high, most: Math.max(0, high), below: low < 0 };
+      const stack = columns ? stackOf(columns) : undefined;
+      const ends = columns && stack ? stackEnds(columns) : [];
+      const totals = [...ends.flatMap((each) => [each.up, each.down]), ...over].filter((total) => total !== 0);
+      const low = stack === 'percent' ? 0 : stack ? [...ends.map((each) => each.down), ...over].reduce((least, number) => Math.min(least, number), 0) : numbers.reduce((least, number) => Math.min(least, number), Infinity);
+      const high = stack === 'percent' ? 1 : stack ? [...ends.map((each) => each.up), ...over].reduce((most, number) => Math.max(most, number), 0) : numbers.reduce((most, number) => Math.max(most, number), -Infinity);
+      return { place, value, detail, size, numbers, stack, totals, low, high, most: Math.max(0, high), below: low < 0, combo, lines: combo?.ownAxis ? lined : [] };
     });
     type Entry = (typeof entries)[number];
     // The charts of a slide that are drawn in one detail set their names, axis and numbers at one
@@ -1355,7 +1390,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     for (const entry of entries) {
       const { value } = entry;
       // A stack to 100% has an axis of shares, the same in every such chart: it shares no scale, and its numbers are written by its own values.
-      if (!value || value.type === 'pie' || entry.below || !(entry.most > 0) || entry.stack === 'percent') continue;
+      if (!value || value.type === 'pie' || entry.below || !(entry.most > 0) || entry.stack === 'percent' || entry.combo) continue;
       const key = `${value.type}|${value.format === 'percent' ? 'percent' : 'number'}|${value.series.length}|${entry.stack ?? ''}`;
       groups.set(key, [...(groups.get(key) ?? []), entry]);
     }
@@ -1382,7 +1417,10 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       const widest = unit.reduce((most, entry) => entry.numbers.reduce((wide, number) => Math.max(wide, shownAs(number, look).length), most), 1);
       // The longest label of its value axis: a total of a stack, "100%" of a stack to the whole, a value otherwise.
       const axisWidest = stack === 'percent' ? 4 : stack ? unit.reduce((most, entry) => entry.totals.reduce((wide, total) => Math.max(wide, shownAs(total, look).length), most), 1) : widest;
-      return { unit, first, value, stack, shared: unit.length > 1, look, widest, axisWidest, horizontal: value?.type === 'bar', read: unit.filter((entry) => entry.detail !== 'spark') };
+      // The lines' own axis, at the far side, where they have one: in their own format.
+      const lineLook = first.combo?.ownAxis ? numberLook(first.lines, first.combo.format === 'percent') : undefined;
+      const lineWidest = lineLook ? first.lines.reduce((wide, number) => Math.max(wide, shownAs(number, lineLook).length), 1) : undefined;
+      return { unit, first, value, stack, shared: unit.length > 1, look, widest, axisWidest, lineLook, lineWidest, horizontal: value?.type === 'bar', read: unit.filter((entry) => entry.detail !== 'spark') };
     });
     type Way = (typeof ways)[number];
     for (const { unit, shared, look } of ways) {
@@ -1395,7 +1433,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
      */
     const plotOf = (way: Way, entry: Entry, axis: boolean, numbers: boolean): { along: number; across: number } => {
       const value = entry.value as ChartValue;
-      const margins = plotMargins({ horizontal: way.horizontal, size: entry.size, names: value.categories.reduce((most, category) => Math.max(most, category.length), 1), axis: axis ? way.axisWidest : undefined, numbers: numbers && !way.stack ? way.widest : undefined, legend: value.series.length > 1 && !oneLegend });
+      const margins = plotMargins({ horizontal: way.horizontal, size: entry.size, names: value.categories.reduce((most, category) => Math.max(most, category.length), 1), axis: axis ? way.axisWidest : undefined, numbers: numbers && !way.stack ? way.widest : undefined, legend: value.series.length > 1 && !oneLegend, farAxis: axis ? way.lineWidest : undefined });
       const w = Math.max(1, entry.place.area.w - margins.left - margins.right);
       const h = Math.max(1, entry.place.area.h - margins.top - margins.bottom);
       return way.horizontal ? { along: h, across: w } : { along: w, across: h };
@@ -1427,8 +1465,9 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     // an unlike chart beside them can hold.
     const read = ways.filter((way) => way.value && way.value.type !== 'pie' && way.read.length > 0);
     const small = read.filter((way) => way.read.some((entry) => entry.detail === 'compact'));
-    const smallNumbered = small.length > 0 && small.every((way) => way.value?.type !== 'line' && !way.stack && !way.first.below && way.read.every((entry) => entry.detail !== 'compact' || holdsNumbers(way, entry, false)));
-    const fullNumbered = new Map(read.map((way) => [way, way.value?.type !== 'line' && way.read.every((entry) => entry.detail !== 'full' || holdsNumbers(way, entry, true))]));
+    // A chart of columns and lines carries no numbers either: its value axes say them.
+    const smallNumbered = small.length > 0 && small.every((way) => way.value?.type !== 'line' && !way.stack && !way.first.combo && !way.first.below && way.read.every((entry) => entry.detail !== 'compact' || holdsNumbers(way, entry, false)));
+    const fullNumbered = new Map(read.map((way) => [way, way.value?.type !== 'line' && !way.first.combo && way.read.every((entry) => entry.detail !== 'full' || holdsNumbers(way, entry, true))]));
     const numbersOf = (way: Way, entry: Entry): boolean => (entry.detail === 'full' ? fullNumbered.get(way) === true : entry.detail === 'compact' && smallNumbered);
     const axisOf = (entry: Entry): boolean => entry.detail === 'full' || (entry.detail === 'compact' && !smallNumbered);
     for (const way of ways) {
@@ -1461,10 +1500,28 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
         const need = way.horizontal ? (way.axisWidest * WIDE + 1.2) * entry.size : 1.8 * entry.size;
         return clamp(Math.floor(plot.across / need), 2, 4);
       };
+      /**
+       * The lines' own axis, where they have one, has its labels on the gridlines of the columns'
+       * axis: as many steps, each a round amount in the lines' unit, the smallest that holds them.
+       * Lines on a side of nothing the columns' axis does not reach have an axis of their own steps.
+       */
+      const { lineLook } = way;
+      const linesOn = (axis: { min: number; max: number; step: number }) => {
+        if (!lineLook) return;
+        const lines = first.lines;
+        const [lowest, highest] = [Math.min(0, ...lines), Math.max(0, ...lines)];
+        const grain = lineLook.divisor / 10 ** lineLook.decimals;
+        const [under, over] = [axis.min / axis.step, axis.max / axis.step];
+        const tidy = (value: number) => Number(value.toPrecision(12));
+        const step = (lowest < 0 && !(under < 0)) || (highest > 0 && !(over > 0)) ? undefined : roundAxis(Math.max(over > 0 ? highest / over : 0, under < 0 ? lowest / under : 0), 1, grain).step;
+        const span = step === undefined ? roundSpan(lowest, highest, { steps: withAxis.reduce((fewest, entry) => Math.min(fewest, stepsOf(entry)), Infinity), grain, unit: lineLook.divisor }) : { min: tidy(step * under), max: tidy(step * over), step };
+        for (const entry of unit) (drawnOf.get(entry) as ChartDrawn).lineAxis = { max: span.max, ...(axisOf(entry) ? { step: span.step } : {}), ...(span.min !== 0 ? { min: span.min } : {}) };
+      };
       // A stack to 100% runs from nothing to the whole, labelled in quarters, or in halves where its plot is short.
       if (way.stack === 'percent') {
         const quarters = withAxis.every((entry) => stepsOf(entry) >= 4);
         for (const entry of unit) (drawnOf.get(entry) as ChartDrawn).axis = { max: 1, ...(axisOf(entry) ? { step: quarters ? 0.25 : 0.5 } : {}) };
+        linesOn({ min: 0, max: 1, step: quarters ? 0.25 : 0.5 });
         continue;
       }
       const from = value.type === 'line' && low > 0 && low >= 0.6 * high ? low : undefined;
@@ -1479,6 +1536,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
         const drawn = drawnOf.get(entry) as ChartDrawn;
         drawn.axis = { max: span.max, ...(axisOf(entry) ? { step: span.step } : {}), ...(span.min !== 0 ? { min: span.min } : {}) };
       }
+      linesOn(span);
     }
 
     return entries.map((entry) => {
@@ -2062,41 +2120,67 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     }
   }
 
-  // ---- milestones: a timeline, a dot on a line for each, its date over the line and what happened under it
+  // ---- milestones: a timeline, a dot on a line for each, its date over the line and what happened under it;
+  // asked one under the other, a line down the start edge, each date beside its dot (`downForm`)
   {
     const blocks = blocksOf('milestone');
     if (blocks.length > 0) {
       const headStyle = kit.styles.heading;
       const textStyle = kit.styles.body;
       const rects = blocks.map(rectOf);
-      const form = milestoneForm(Math.min(...rects.map((rect) => rect.w)));
+      const down = downAsked && !layout.relaxed;
+      const narrowest = Math.min(...rects.map((rect) => rect.w));
+      let form = down ? downForm(narrowest) : milestoneForm(narrowest);
+      // Where a row is lower than what is written on it needs (six in the room of four), the timeline is set smaller, by twentieths, to three fifths at the least.
+      for (let scale = 0.95; down && scale > 0.6 - 1e-9 && blocks.some((block, i) => milestoneHigh(block.index, form) > (rects[i] as Rect).h + 0.5); scale -= 0.05) form = downForm(narrowest, scale);
       const lines = Math.max(1, ...blocks.map((block) => headLinesOf(block.index, perLine(form.inner, form.head))));
       const headHigh = linesHigh(headStyle, lines, form.head);
       const textTop = form.headTop + headHigh + 0.3 * form.head;
       const thick = Math.max(0.75, 1.5 * k);
       const rooms = blocks.map((block, i) => {
         const rect = rects[i] as Rect;
-        return { block, rect, width: Math.max(1, rect.w - 0.012 * Wpt), height: Math.max(LINE * HARD, rect.h - textTop), written: has(block.index, 'milestone', 'Text') };
+        return { block, rect, width: Math.max(1, rect.w - form.cut), height: Math.max(LINE * HARD, rect.h - textTop), written: has(block.index, 'milestone', 'Text') };
       });
       const written = rooms.filter((room) => room.written);
       const textSize = written.length > 0 ? sized(written.map((room) => ({ chars: said(room.block.index, 'Text'), paragraphs: 1, width: room.width, height: room.height, style: textStyle, card: true })), form.textSize) : form.textSize;
-      // One line for each row of milestones, from its first to the end of its last, behind their dots.
-      const rows = new Map<number, Rect[]>();
-      for (const rect of rects) rows.set(Math.round(rect.y * 10), [...(rows.get(Math.round(rect.y * 10)) ?? []), rect]);
+      const lineColor = mix(strongFill, kit.background, 0.45);
       let row = 0;
-      for (const line of rows.values()) {
-        const from = Math.min(...line.map((rect) => rect.x));
-        const to = Math.max(...line.map((rect) => rect.x + rect.w));
-        shapes.push({ id: String(nextId++), name: `Timeline ${++row}`, kind: 'drawn', geometry: 'rect', color: mix(strongFill, kit.background, 0.45), box: toBox(from, (line[0] as Rect).y + form.axis - thick / 2, to - from, thick) });
+      if (down) {
+        // One line down the dots of each run of milestones that follow one another in one column,
+        // from the middle of its first dot to that of its last: never across a block between them.
+        const runs: Rect[][] = [];
+        let previous: LaidBlock | undefined;
+        for (const block of layout.blocks) {
+          if (block.kind === 'note') continue;
+          const run = runs[runs.length - 1];
+          if (block.kind === 'milestone' && previous?.kind === 'milestone' && run && Math.abs(previous.box.x - block.box.x) < 1e-6) run.push(rectOf(block));
+          else if (block.kind === 'milestone') runs.push([rectOf(block)]);
+          previous = block;
+        }
+        for (const run of runs.filter((entry) => entry.length > 1)) {
+          const first = run[0] as Rect;
+          const end = run[run.length - 1] as Rect;
+          shapes.push({ id: String(nextId++), name: `Timeline ${++row}`, kind: 'drawn', geometry: 'rect', color: lineColor, box: inBlock(first, first.x + form.dot / 2 - thick / 2, first.y + form.axis, thick, end.y - first.y) });
+        }
+      } else {
+        // One line for each row of milestones, from its first to the end of its last, behind their dots.
+        const rows = new Map<number, Rect[]>();
+        for (const rect of rects) rows.set(Math.round(rect.y * 10), [...(rows.get(Math.round(rect.y * 10)) ?? []), rect]);
+        for (const line of rows.values()) {
+          const from = Math.min(...line.map((rect) => rect.x));
+          const to = Math.max(...line.map((rect) => rect.x + rect.w));
+          shapes.push({ id: String(nextId++), name: `Timeline ${++row}`, kind: 'drawn', geometry: 'rect', color: lineColor, box: toBox(from, (line[0] as Rect).y + form.axis - thick / 2, to - from, thick) });
+        }
       }
       for (const room of rooms) {
         const { block, rect } = room;
+        const x = rect.x + form.lane;
         shapes.push({ id: String(nextId++), name: `Block ${block.index} dot`, kind: 'drawn', geometry: 'ellipse', color: strongFill, box: inBlock(rect, rect.x, rect.y + form.axis - form.dot / 2, form.dot, form.dot) });
-        text(block.index, 'when', headStyle, form.head, inBlock(rect, rect.x, rect.y, room.width, LINE * form.head), room.width, LINE * form.head, { slot: freeSlotName(block.index, 'When'), required: true, most: perLine(room.width, form.head), describe: 'When it happens, as short as it can be said: a date, a quarter, a year', bold: true, several: false, ...(strongInk ? { color: strongInk } : {}) });
-        text(block.index, 'heading', headStyle, form.head, inBlock(rect, rect.x, rect.y + form.headTop, room.width, headHigh), room.width, headHigh, { slot: freeSlotName(block.index, 'Heading'), required: true, most: perLine(form.inner, form.head) * lines, describe: 'What happens then, in a few words', several: lines > 1 });
+        text(block.index, 'when', headStyle, form.head, inBlock(rect, x, rect.y, room.width, LINE * form.head), room.width, LINE * form.head, { slot: freeSlotName(block.index, 'When'), required: true, most: perLine(room.width, form.head), describe: 'When it happens, as short as it can be said: a date, a quarter, a year', bold: true, several: false, ...(strongInk ? { color: strongInk } : {}) });
+        text(block.index, 'heading', headStyle, form.head, inBlock(rect, x, rect.y + form.headTop, room.width, headHigh), room.width, headHigh, { slot: freeSlotName(block.index, 'Heading'), required: true, most: perLine(form.inner, form.head) * lines, describe: 'What happens then, in a few words', several: lines > 1 });
         if (!room.written) continue;
         const holds = planning ? capacity(room.width, room.height, textSize, hang, 1, lineOf(textStyle, textSize)) : cardCapacity(room.width, room.height, textSize, textStyle, hang);
-        text(block.index, 'text', textStyle, textSize, inBlock(rect, rect.x, rect.y + textTop, room.width, room.height), room.width, room.height, { slot: freeSlotName(block.index, 'Text'), most: holds, describe: say('A sentence more about it. Give one to every milestone of the slide, or to none', target(holds)) as string });
+        text(block.index, 'text', textStyle, textSize, inBlock(rect, x, rect.y + textTop, room.width, room.height), room.width, room.height, { slot: freeSlotName(block.index, 'Text'), most: holds, describe: say('A sentence more about it. Give one to every milestone of the slide, or to none', target(holds)) as string });
       }
     }
   }

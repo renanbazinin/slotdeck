@@ -9,7 +9,7 @@ import type { FreeBlockKind, SlotValue } from '../deck/spec.ts';
 import { describeBlocks } from '../free/blocks.ts';
 import type { JsonSchema } from '../llm/provider.ts';
 import { textBudget } from '../template/manifest.ts';
-import { CHART_FORMAT_NOTE, CHART_RULE, CHART_STACKS, CHART_STACK_NOTE, CHART_TYPE_NOTE, PHOTO_ALT_NOTE, PHOTO_ASSET_NOTE, PHOTO_PROMPT_NOTE, budgetScale, slotNote } from './catalog.ts';
+import { CHART_FORMAT_NOTE, CHART_RULE, CHART_SERIES_LINE, CHART_STACKS, CHART_STACK_NOTE, CHART_TYPE_NOTE, PHOTO_ALT_NOTE, PHOTO_ASSET_NOTE, PHOTO_PROMPT_NOTE, budgetScale, slotNote } from './catalog.ts';
 import type { CatalogContext, PlannedSlot } from './catalog.ts';
 import type { WriteJob } from './write.ts';
 
@@ -359,6 +359,7 @@ function runSchema(job: FreeJob, run: PartRun, byPart: ReturnType<typeof slotsBy
               properties: {
                 name: { type: 'string', description: 'What the series measures, a word or two' },
                 values: { type: 'array', items: { type: 'number' }, description: 'One number per category, in category order' },
+                ...CHART_SERIES_LINE,
               },
               required: ['name', 'values'],
             },
