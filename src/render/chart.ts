@@ -358,9 +358,11 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   // A chart in English is marked as it always was: at the end of its paragraph only.
   const tag = chartLanguage(chart, direction, writing.language);
   const ownTag = tag === 'en-US' ? '' : ` lang="${escapeXmlAttr(tag)}"`;
-  // A stack of amounts writes its parts and its axis alike: in millions where a total is a million.
-  const look = drawn ? (drawn.look ?? numberLook(stack === 'sum' ? [...values, ...totals] : values, percent)) : undefined;
-  const format = look ? formatCode(look) : percent ? '0"%"' : 'General';
+  // The parts of a stack are written as the values of a chart side by side would be: by the values
+  // themselves, not by the totals, which no part shows (365,000 is 365K, never 0.37M).
+  const look = drawn ? (drawn.look ?? numberLook(values, percent)) : undefined;
+  // Shares a stack shows on a slot of a template keep their decimals: 55.5% and 44.5% are not 56% and 45%.
+  const format = look ? formatCode(look) : percent ? (stack ? formatCode({ divisor: 1, suffix: '%', decimals: decimalsOf(values) }) : '0"%"') : 'General';
   const range = ranges(chart);
   const several = chart.series.length > 1;
   // A small chart shows less: `compact` drops the numbers on the bars and the gridlines, `spark`
@@ -409,6 +411,8 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   const sideLegend = ownLegend && mirrored;
   /** About how wide the legend's longest entry is, a key and a name, in points. */
   const legendWide = chart.series.reduce((most, series) => Math.max(most, ((chart.type === 'line' ? 3.2 : 1.6) + series.name.length * 0.5 + 0.8) * size), 0);
+  /** About how wide the legend's entries are in one line, in points: where it is wider than its frame, PowerPoint sets it over more lines. */
+  const legendRun = chart.series.reduce((sum, series) => sum + ((chart.type === 'line' ? 3.2 : 1.6) + series.name.length * 0.5 + 0.8) * size, 0);
   const widestOf = (list: readonly number[], decimals?: number) => (look ? list.reduce((most, value) => Math.max(most, shownAs(value, look, decimals).length), 1) : 1);
   /** The room around the plot of a chart whose place is known: see `plotMargins`. A chart that reads right to left has it mirrored, and its legend follows. */
   const room =
@@ -495,33 +499,51 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
     const span = end ? end.max - (end.min ?? 0) : Math.max(guess.max - guess.min, past(high) + past(low));
     /**
      * The plot of a stacked chart, in points: `along` is the length its categories share, `across`
-     * the length its values are drawn on. Where the chart's place is known it is the counted plot.
-     * On a slot of a template PowerPoint lays the plot out: there it is guessed from the frame
-     * (`writing.frame`), as the plot the software would count in it and a tenth less. `undefined`
-     * where the frame is not known.
+     * the length its values are drawn on. Where the chart's place is known it is the plot as it is
+     * drawn, in either direction: a chart that reads right to left has its legend at the side. A plot
+     * too small for what stands around it is left to PowerPoint, and is not known. On a slot of a
+     * template PowerPoint lays the plot out: there it is guessed from the frame (`writing.frame`),
+     * as the plot the software would count in it, with a line more for each frame's width a legend
+     * under it runs to, and a tenth less. `undefined` where the plot is not known.
      */
     const stackPlot = (): { along: number; across: number } | undefined => {
       const frame = drawn ? { width: drawn.width, height: drawn.height } : writing.frame;
       if (!frame) return undefined;
       const sized = (w: number, h: number) => (horizontal ? { along: h, across: w } : { along: w, across: h });
-      if (drawn) return margins ? sized(frame.width - margins.left - margins.right, frame.height - margins.top - margins.bottom) : undefined;
+      if (drawn) {
+        if (!margins) return undefined;
+        const w = frame.width - margins.left - margins.right;
+        const h = frame.height - margins.top - margins.bottom;
+        return w >= 0.3 * frame.width && h >= 0.25 * frame.height ? sized(w, h) : undefined;
+      }
       const names = chart.categories.reduce((most, category) => Math.max(most, category.length), 1);
       // The labels of its axis are written as they are given: "3500000", and "100%" for shares.
       const axis = whole ? 4 : Math.max(String(low < 0 ? -past(low) : 0).length, String(past(high)).length) + (percent ? 1 : 0);
       const kept = plotMargins({ horizontal, size, names, axis, legend: ownLegend && !sideLegend });
       const side = sideLegend ? legendWide + 0.6 * size : 0;
-      return sized(PLOT_LEFT_TO_POWERPOINT * (frame.width - kept.left - kept.right - side), PLOT_LEFT_TO_POWERPOINT * (frame.height - kept.top - kept.bottom));
+      const lines = ownLegend && !sideLegend ? Math.max(1, Math.ceil(legendRun / (0.9 * frame.width))) : 1;
+      return sized(PLOT_LEFT_TO_POWERPOINT * (frame.width - kept.left - kept.right - side), PLOT_LEFT_TO_POWERPOINT * (frame.height - kept.top - kept.bottom - (lines - 1) * 1.4 * size));
     };
     const stackedIn = stack ? stackPlot() : undefined;
     /**
-     * Whether a stacked chart on a slot of a template has room for numbers on its bars at all: a
-     * column as wide as the widest of them, a horizontal bar as thick as they are high, as a slide
-     * the software lays out asks of its charts. A number wider than its column would lose its
-     * ends, white on the page; and numbers on some columns only read as if the others had none.
+     * Whether a stacked chart has room for numbers on its bars at all: a column as wide as the
+     * widest of them, a horizontal bar as thick as they are high, as a slide the software lays out
+     * asks of its charts. A number wider than its column would lose its ends, white on the page;
+     * and numbers on some columns only read as if the others had none. Where the plot is not known
+     * (`stackPlot`) a chart whose place is known has none; on a slot of a template whose frame is
+     * not given, every part keeps its number, as before. On a slot of a template the names under
+     * columns must lie flat beside each other: names wider than their place are set on a slant or
+     * over several lines by PowerPoint, which then keeps more room under the plot than is known.
      */
     const stackHolds = (): boolean => {
-      if (drawn || !stackedIn) return true;
-      const each = stackedIn.along / (Math.max(1, chart.categories.length) * (1 + gapWidth(horizontal) / 100));
+      if (!stackedIn) return !drawn && !writing.frame;
+      if (!(stackedIn.along > 0 && stackedIn.across > 0)) return false;
+      const count = Math.max(1, chart.categories.length);
+      if (!drawn && !horizontal) {
+        const longest = chart.categories.reduce((most, category) => Math.max(most, category.length), 1);
+        if ((longest * NAME_WIDE + 0.5) * size > stackedIn.along / count) return false;
+      }
+      const each = stackedIn.along / (count * (1 + gapWidth(horizontal) / 100));
       const widest = values.reduce((most, value) => Math.max(most, written(value).length), 1);
       return horizontal ? each >= 0.95 * size : each >= 1.05 * widest * 0.55 * size;
     };

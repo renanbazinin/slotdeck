@@ -31,7 +31,13 @@ const isText = (part: FreePart): boolean => part.holds === 'text' || part.holds 
 const kindsOf = (slide: Pick<SlideSpec, 'blocks'>): FreeBlockKind[] => (slide.blocks ?? []) as FreeBlockKind[];
 
 /** A picture as a writer is shown it: what it was made from, or else the id it has. */
-export const shownValue = (value: SlotValue): unknown => (isImageRef(value) ? (value.prompt ? { prompt: value.prompt, alt: value.alt ?? '' } : value.asset) : value);
+export const shownValue = (value: SlotValue): unknown => {
+  if (isImageRef(value)) return value.prompt ? { prompt: value.prompt, alt: value.alt ?? '' } : value.asset;
+  // A chart is shown with its stack, "none" for one side by side, as the writer is asked for it:
+  // without it a model decides the stack anew, and may stack a chart no one asked to.
+  if (isChartValue(value)) return { ...value, stack: value.stack === 'sum' || value.stack === 'percent' ? value.stack : 'none' };
+  return value;
+};
 
 /**
  * What one value of a part is, in a few words and without its data: a text in quotes, cut short;

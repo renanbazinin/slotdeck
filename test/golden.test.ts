@@ -215,8 +215,8 @@ for (const [name, deck] of Object.entries(documentDecks)) {
 // reading left to right and right to left. A deck stored then renders the same after an upgrade.
 const stackedDecks = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'stacked-0.12.0.json'), 'utf8')) as Record<string, DeckSpec>;
 const stackedHashes: Record<string, string> = {
-  'stacked ltr': '01249ca57cfeb575',
-  'stacked rtl': 'a2bf28bb00d13ecc',
+  'stacked ltr': 'b5fd04889f372603',
+  'stacked rtl': '6e41f4a4118a2187',
 };
 
 for (const [name, deck] of Object.entries(stackedDecks)) {

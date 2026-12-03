@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { strFromU8, unzipSync } from 'fflate';
 import { formatIssue, loadTemplate, planDeck, renderDeck, validateDeck } from '../src/index.ts';
 import type { ChartValue, DeckSpec, JsonRequest, LlmProvider, SlideSpec, TemplateManifest } from '../src/index.ts';
+import { keptGaps } from '../src/deck/numbers.ts';
 import { stackEnds, stackOf, stackRefusal } from '../src/deck/spec.ts';
+import { shownValue } from '../src/plan/reshape.ts';
 import { parseXml, rootElement } from '../src/pptx/xml.ts';
 import { chartAlt } from '../src/render/alt.ts';
 import { buildChartXml, numberOn } from '../src/render/chart.ts';
@@ -81,8 +83,9 @@ test('which charts stack: columns and bars of two series or more, and to 100% on
   assert.equal(stackOf({ ...shares([33, 33, 34], [33, 34, 33]), series: [...shares([33, 33, 34], [33, 34, 33]).series, { name: 'Branch', values: [33, 33, 33] }] }), 'percent');
   assert.equal(stackOf(shares([49, 50, 50], [50, 50, 50])), 'percent');
   assert.equal(stackRefusal(shares([48, 50, 50], [50, 50, 50])), 'not-whole');
-  // A category with no value known says nothing; one that knows a part of its whole is no whole.
+  // A category with no value known says nothing, nor does one of nothing in every value; one that knows a part of its whole is no whole.
   assert.equal(stackOf(shares([60, null, 50], [40, null, 50])), 'percent');
+  assert.equal(stackOf(shares([60, 0, 50], [40, 0, 50])), 'percent');
   assert.equal(stackRefusal(shares([60, 40, 50], [40, null, 50])), 'not-whole');
   // The same values as amounts are stacked as they are, to 100% too: nothing says they are shares.
   assert.equal(stackOf({ ...shares([30, 40, 50], [50, 20, 10]), format: 'number' }), 'percent');
@@ -147,6 +150,43 @@ test('the numbers of a stack stand on its parts, in a colour that reads there, a
   assert.ok(!buildChartXml({ ...riders, stack: 'sum' }, { ...slot, detail: 'compact' }, 'rId1').includes('<c:showVal val="1"/>'));
 });
 
+test('on a chart slot, shares a stack shows keep their decimals, and a chart side by side is written as before', () => {
+  const shares: ChartValue = { type: 'column', categories: ['2023', '2024', '2025'], format: 'percent', series: [{ name: 'Web', values: [55.5, 52.5, 48.5] }, { name: 'App', values: [44.5, 47.5, 51.5] }] };
+  const labels = (xml: string) => /<c:ser>(?:(?!<\/c:ser>).)*?<c:dLbls>(?:(?!<\/c:dLbls>).)*?<c:numFmt formatCode="([^"]*)"/.exec(xml)?.[1];
+  // Written with no decimals, 55.5% and 44.5% read 56% and 45%: one whole of 101%.
+  assert.equal(labels(build({ ...shares, stack: 'percent' })), '0.0&quot;%&quot;');
+  assert.ok(build({ ...shares, stack: 'sum' }).includes('<c:formatCode>0.0"%"</c:formatCode>'));
+  // Whole shares, and a chart side by side, are written as they always were.
+  assert.equal(labels(build({ ...shares, series: [{ name: 'Web', values: [55, 52, 48] }, { name: 'App', values: [45, 48, 52] }], stack: 'percent' })), '0&quot;%&quot;');
+  assert.ok(build(shares).includes('<c:formatCode>0"%"</c:formatCode>') && !build(shares).includes('0.0'));
+});
+
+test('on a chart slot, names that do not lie flat under the columns, and a legend over several lines, leave a stack without numbers where they would not fit', () => {
+  const frame = { width: 504, height: 329 };
+  const numbered = (xml: string) => xml.includes('<c:showVal val="1"/>');
+  const chartOf = (categories: string[], names: string[], values: number[][]): ChartValue => ({ type: 'column', categories, series: names.map((name, at) => ({ name, values: values[at] as number[] })), stack: 'sum' });
+  const values = [[520, 480, 550, 500, 460, 530, 490, 510], [410, 440, 380, 420, 450, 390, 430, 400], [40, 60, 80, 100, 70, 50, 90, 60]];
+  // Short names under eight columns: the numbers stand on the parts.
+  const quarters = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8'];
+  assert.ok(numbered(build(chartOf(quarters, ['Loans', 'Deposits', 'Fees'], values), { frame })));
+  // Names of 35 characters do not lie flat side by side: PowerPoint sets them on a slant, and its plot is
+  // up to half as high as counted. The chart has no numbers then, in either direction.
+  const long = quarters.map((name) => `${name} housing loans and mortgages, north`);
+  assert.ok(!numbered(build(chartOf(long, ['Loans', 'Deposits', 'Fees'], values), { frame })));
+  assert.ok(!numbered(build(chartOf(long, ['Loans', 'Deposits', 'Fees'], values), { frame, mirrored: true }, 'rtl')));
+  // Horizontal bars set their names beside them, where they take what they need: they keep their numbers.
+  assert.ok(numbered(build({ ...chartOf(long.slice(0, 4), ['Loans', 'Deposits', 'Fees'], values.map((list) => list.slice(0, 4))), type: 'bar' }, { frame })));
+  // A legend under the plot that runs past its frame takes a line more: a part that holds its number with
+  // a legend of one line has none with a legend of three.
+  const few = ['2023', '2024', '2025'];
+  const five = [[520, 480, 550], [410, 440, 380], [300, 280, 260], [200, 220, 240], [89, 89, 89]];
+  const short = build(chartOf(few, ['A', 'B', 'C', 'D', 'E'], five), { frame });
+  const longNames = build(chartOf(few, ['Loans to private customers', 'Deposits of business clients', 'Fees and management charges', 'Credit cards and payments', 'Other income of the year'], five), { frame });
+  const lastSeries = (xml: string) => seriesOf(xml)[4] ?? '';
+  assert.ok(numbered(short) && !lastSeries(short).includes('<c:delete val="1"/>'), 'with a legend of one line the smallest parts keep their numbers');
+  assert.ok(lastSeries(longNames).includes('<c:dLbl><c:idx val="0"/><c:delete val="1"/></c:dLbl>'), 'with a legend of three lines they are too short for them');
+});
+
 test('on a chart slot a stacked chart has numbers only where its bars are thick enough for the widest of them', () => {
   const quarters = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8'];
   const wide = (count: number, scale: number): ChartValue => ({
@@ -175,6 +215,13 @@ test('on a chart slot a stacked chart has numbers only where its bars are thick 
   assert.ok(numbered(build(many(8), { frame })) && !numbered(build(many(30), { frame })));
   // Where the frame is not known the chart is written with its numbers, as a chart side by side is.
   assert.ok(numbered(build(wide(8, 1000))));
+});
+
+test('a stacked chart whose place is known has no numbers where its plot is left to PowerPoint', () => {
+  // A frame too small for what stands around the plot: its plot is not counted, nor how wide its bars are.
+  const xml = buildChartXml({ ...riders, stack: 'sum' }, { ...slot, drawn: { width: 70, height: 40, numbers: true } }, 'rId1');
+  assert.ok(xml.includes('<c:grouping val="stacked"/>') && !xml.includes('<c:showVal val="1"/>'));
+  assert.ok(buildChartXml({ ...riders, stack: 'sum' }, { ...slot, drawn: { width: 400, height: 250, numbers: true } }, 'rId1').includes('<c:showVal val="1"/>'));
 });
 
 test('a stacked chart that reads right to left starts at the right, with its legend upright at the left', () => {
@@ -268,11 +315,12 @@ test('on a free slide the axis of a stacked chart reaches its largest total, and
   // The numbers on the parts are the values the deck gave.
   assert.ok(seriesOf(percent)[0]?.includes('<c:numFmt formatCode="#,##0" sourceLinked="0"/>'));
 
-  // A stack of amounts writes its parts and its axis alike: in millions where a total is a million.
-  const income: ChartValue = { type: 'column', categories: ['North', 'South'], series: [{ name: 'Loans', values: [820000, 640000] }, { name: 'Deposits', values: [560000, 720000] }] };
-  const millions = freeChart({ ...income, stack: 'sum' });
-  assert.ok(seriesOf(millions)[0]?.includes(',,&quot;M&quot;') && axisOf(millions, 'valAx').includes(',,&quot;M&quot;') && endOf(millions) >= 1380000);
-  assert.ok(!freeChart(income).includes(',,&quot;M&quot;'), 'side by side, no value is a million');
+  // The parts of a stack are written as side by side, by their own values: 365,000 is 365K, never 0.37M,
+  // though the totals are over a million.
+  const income: ChartValue = { type: 'column', categories: ['North', 'South', 'East'], series: [{ name: 'Loans', values: [455000, 365000, 372000] }, { name: 'Deposits', values: [612000, 703000, 688000] }] };
+  const thousands = freeChart({ ...income, stack: 'sum' });
+  assert.ok(seriesOf(thousands)[0]?.includes('<c:numFmt formatCode="#,##0,&quot;K&quot;" sourceLinked="0"/>') && !thousands.includes(',,&quot;M&quot;') && endOf(thousands) >= 1067000);
+  assert.ok(seriesOf(freeChart(income))[0] === undefined || !freeChart(income).includes(',,&quot;M&quot;'), 'side by side, the same');
 
   // Right to left: the same chart from the right, its legend upright at the left.
   const mirrored = freeChart({ ...riders, stack: 'sum' }, { direction: 'rtl', chartDirection: 'rtl', language: 'he' });
@@ -307,6 +355,38 @@ test('on a free slide a stacked chart has numbers only where its columns, as thi
   // Short numbers stay on the same columns.
   const short: ChartValue = { ...long(['2024', '2025']), series: [{ name: 'Loans', values: [42, 58] }, { name: 'Deposits', values: [21, 44] }] };
   for (const xml of chartsOf(short, short)) assert.ok(numbered(xml));
+});
+
+test('on a free slide that reads right to left, a stack has numbers only where its columns, beside a legend at the side, hold them', () => {
+  const years = ['2020', '2021', '2022', '2023', '2024', '2025'];
+  const names = ['מנויים ומנויים שנתיים', 'כרטיסים בודדים'];
+  const chart: ChartValue = { type: 'column', categories: years, series: names.map((name, index) => ({ name, values: years.map((_, at) => 60900 + index * 6090 + at * 5481) })), stack: 'sum' };
+  const chartIn = (rtl: boolean): string => {
+    const deck: DeckSpec = {
+      version: 1,
+      fields: { organizationDepartment: 'Riverbend' },
+      ...(rtl ? { direction: 'rtl' as const, chartDirection: 'rtl' as const, language: 'he' } : {}),
+      slides: [{ pattern: 'free', blocks: ['chart', 'list'], slots: { title: 'Rides', b1Chart: chart, b2Items: ['Growth every year', 'Subscriptions lead'] } }],
+    };
+    return strFromU8(unzipSync(renderDeck(demo, deck, { layout: 'adaptive' }).pptx)['ppt/charts/chart1.xml'] as Uint8Array);
+  };
+  // Left to right the legend is under the plot, and "60,900" fits its column.
+  assert.ok(chartIn(false).includes('<c:showVal val="1"/>'));
+  // Right to left the legend stands at the side and takes its width from the columns: "60,900" would lose its ends.
+  const mirrored = chartIn(true);
+  assert.ok(mirrored.includes('<c:legendPos val="l"/>') && !mirrored.includes('<c:showVal val="1"/>'));
+});
+
+test('two charts stacked to 100% on one slide write their numbers each by its own values', () => {
+  const regions = ['North', 'Centre', 'South'];
+  const large: ChartValue = { type: 'column', categories: regions, series: [{ name: 'Web', values: [1250000, 2300000, 1800000] }, { name: 'App', values: [3100000, 2800000, 2400000] }], stack: 'percent' };
+  const small: ChartValue = { type: 'column', categories: regions, series: [{ name: 'Web', values: [30, 45, 60] }, { name: 'App', values: [70, 55, 40] }], stack: 'percent' };
+  const deck: DeckSpec = { version: 1, fields: { organizationDepartment: 'Riverbend' }, slides: [{ pattern: 'free', blocks: ['chart', 'chart'], slots: { title: 'Shares', b1Chart: large, b2Chart: small } }] };
+  const files = unzipSync(renderDeck(demo, deck, { layout: 'adaptive' }).pptx);
+  const [first, second] = [1, 2].map((at) => strFromU8(files[`ppt/charts/chart${at}.xml`] as Uint8Array)) as [string, string];
+  // Beside a chart in millions, 30 is 30, not 0.000M.
+  assert.ok(seriesOf(first)[0]?.includes(',,&quot;M&quot;'));
+  assert.ok(seriesOf(second)[0]?.includes('<c:numFmt formatCode="#,##0" sourceLinked="0"/>') && !second.includes(',,&quot;M&quot;'));
 });
 
 test('small stacked charts keep their value axis, which says their totals, and show no numbers', () => {
@@ -356,8 +436,18 @@ test('the writer is asked for a stack, with "none" for a chart side by side, and
   // Percentages are stacked to 100% where they make a whole, and left side by side where they do not.
   const split = { type: 'column', categories: ['2023', '2024'], series: [{ name: 'Web', values: [60, 45] }, { name: 'App', values: [40, 55] }] };
   assert.deepEqual((await written({ ...split, format: 'percent', stack: 'percent' })).chart, { ...split, format: 'percent', stack: 'percent' });
-  const apart = await written({ ...split, series: [split.series[0], { name: 'App', values: [20, 30] }], format: 'percent', stack: 'percent' });
-  assert.deepEqual([apart.chart.stack, apart.chart.format, apart.warnings.filter((issue) => issue.code?.startsWith('chart-stack'))], [undefined, 'percent', []]);
+  // A stack its values refuse is kept in the deck: the writer is asked again, with the reason, and where
+  // the answer stays as it was the deck is told, and the chart is drawn side by side.
+  const apartChart = { ...split, series: [split.series[0], { name: 'App', values: [20, 30] }], format: 'percent', stack: 'percent' };
+  const twice = scripted(outline, { s1: { title: 'Rides', chart: apartChart } }, { s1: { title: 'Rides', chart: apartChart } }, { s1: { title: 'Rides', chart: apartChart } });
+  const apart = await planDeck(template, { ...brief, prompt: 'Web 60% and 45%, app 20% and 30%, in 2023 and 2024.' }, { llm: twice.llm });
+  assert.deepEqual((apart.deck.slides[0]?.slots.chart as ChartValue).stack, 'percent');
+  assert.match(twice.requests[2]?.prompt ?? '', /the percentages of the chart do not add up to 100 in every category/);
+  assert.deepEqual(apart.warnings.filter((issue) => issue.code?.startsWith('chart-stack')).map((issue) => issue.code), ['chart-stack-not-whole']);
+  // A writer that corrects the shares has the stack it asked for.
+  const mended = scripted(outline, { s1: { title: 'Rides', chart: apartChart } }, { s1: { title: 'Rides', chart: { ...apartChart, series: [split.series[0], { name: 'App', values: [40, 55] }] } } });
+  const fixed = await planDeck(template, { ...brief, prompt: 'Web 60% and 45%, app 40% and 55%, in 2023 and 2024.' }, { llm: mended.llm });
+  assert.deepEqual([(fixed.deck.slides[0]?.slots.chart as ChartValue).stack, fixed.warnings.filter((issue) => issue.code?.startsWith('chart-stack'))], ['percent', []]);
   // "none", and anything that names no stack, is a chart without the field.
   assert.deepEqual((await written({ ...asked, format: 'number', stack: 'none' })).chart, riders);
   assert.deepEqual((await written({ ...asked, format: 'number' })).chart, riders);
@@ -381,4 +471,18 @@ test('the stacked fixture decks fit the demo template without a warning, in both
     const mirrored = charts.filter((xml) => /<c:catAx>(?:(?!<\/c:catAx>).)*<c:axPos val="r"\/>|<c:valAx>(?:(?!<\/c:valAx>).)*<c:axPos val="r"\/>/.test(xml)).length;
     assert.equal(mirrored, name === 'stacked rtl' ? 6 : 0, name);
   }
+});
+
+test('a change shows a chart with its stack, and keeps a stack to 100% that the values put back draw', () => {
+  // A chart is shown to a writer with its stack, "none" for one side by side: without it a model decides anew.
+  assert.deepEqual(shownValue({ ...riders, stack: 'sum' }), { ...riders, stack: 'sum' });
+  assert.deepEqual(shownValue(riders), { ...riders, stack: 'none' });
+  // A writer given numbers only answers 0 where a value was not known. The category of nothing says
+  // nothing about a whole, and the gaps put back after the change leave the stack as it was.
+  const before: SlideSpec = slide({ type: 'column', categories: ['2023', '2024', '2025'], format: 'percent', series: [{ name: 'Web', values: [60, null, 55] }, { name: 'App', values: [40, null, 45] }], stack: 'percent' });
+  const written: SlideSpec = slide({ type: 'column', categories: ['2023', '2024', '2025'], format: 'percent', series: [{ name: 'Web', values: [60, 0, 55] }, { name: 'App', values: [40, 0, 45] }], stack: 'percent' });
+  assert.equal(stackRefusal(written.slots.chart as ChartValue), undefined);
+  const after = keptGaps(before, written, new Set([60, 40, 55, 45]));
+  assert.deepEqual((after.slots.chart as ChartValue).series.map((series) => series.values), [[60, null, 55], [40, null, 45]]);
+  assert.equal(stackOf(after.slots.chart as ChartValue), 'percent');
 });

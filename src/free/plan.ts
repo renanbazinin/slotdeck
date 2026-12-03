@@ -1354,7 +1354,8 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     const groups = new Map<string, Entry[]>();
     for (const entry of entries) {
       const { value } = entry;
-      if (!value || value.type === 'pie' || entry.below || !(entry.most > 0)) continue;
+      // A stack to 100% has an axis of shares, the same in every such chart: it shares no scale, and its numbers are written by its own values.
+      if (!value || value.type === 'pie' || entry.below || !(entry.most > 0) || entry.stack === 'percent') continue;
       const key = `${value.type}|${value.format === 'percent' ? 'percent' : 'number'}|${value.series.length}|${entry.stack ?? ''}`;
       groups.set(key, [...(groups.get(key) ?? []), entry]);
     }
@@ -1376,8 +1377,8 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       const first = unit[0] as Entry;
       const value = first.value;
       const stack = first.stack;
-      // A stack of amounts writes its parts and its axis alike, so its totals have a say in how.
-      const look = numberLook(unit.flatMap((entry) => (stack === 'sum' ? [...entry.numbers, ...entry.totals] : entry.numbers)), value?.format === 'percent');
+      // The parts of a stack are written by their own values, as side by side: no part shows a total.
+      const look = numberLook(unit.flatMap((entry) => entry.numbers), value?.format === 'percent');
       const widest = unit.reduce((most, entry) => entry.numbers.reduce((wide, number) => Math.max(wide, shownAs(number, look).length), most), 1);
       // The longest label of its value axis: a total of a stack, "100%" of a stack to the whole, a value otherwise.
       const axisWidest = stack === 'percent' ? 4 : stack ? unit.reduce((most, entry) => entry.totals.reduce((wide, total) => Math.max(wide, shownAs(total, look).length), most), 1) : widest;

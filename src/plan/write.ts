@@ -122,9 +122,14 @@ export function toSlide(pattern: UsablePattern, content: unknown, context: Catal
         return { name: cleanText(item.name), values: values.filter((number) => number === null || Number.isFinite(number)) };
       });
       if (categories.length === 0 || series.length === 0) continue;
-      // A stack is kept where the chart can be drawn with it. Asked of a line, or of one series, it is left out: the chart is drawn side by side either way, and no warning is sent back for it.
+      // A stack no values could draw (asked of a line, a pie or one series) is left out: the chart is
+      // drawn side by side either way, and no warning is sent back for it. One that its values refuse
+      // (a value under nothing, shares that do not add up to 100) is kept: the check says why, the
+      // writer is asked again, and a change that puts back a chart's unknown values can draw it.
       const format = chart.format === 'percent' ? { format: 'percent' as const } : {};
-      const stack = (chart.stack === 'sum' || chart.stack === 'percent') && stackRefusal({ type, series, stack: chart.stack, ...format }) === undefined ? chart.stack : undefined;
+      const asked = chart.stack === 'sum' || chart.stack === 'percent' ? chart.stack : undefined;
+      const refused = asked ? stackRefusal({ type, series, stack: asked, ...format }) : undefined;
+      const stack = asked && (refused === undefined || refused === 'below-zero' || refused === 'not-whole') ? asked : undefined;
       slots[planned.slot.name] = { type, categories, series, ...format, ...(stack ? { stack } : {}) };
     } else if (planned.mode === 'photo') {
       if (typeof value !== 'object') continue;

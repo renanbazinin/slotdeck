@@ -243,14 +243,14 @@ type Stackable = Pick<ChartValue, 'type' | 'series' | 'stack'> & Pick<Partial<Ch
 /**
  * Whether the percentages of every category make a whole: they add up to 100, give or take the
  * half point each may have been rounded by (33, 33 and 33 do). A category with no value that is
- * known says nothing.
+ * known says nothing, nor does one whose values are all nothing: it has no bar to divide.
  */
 function addUpToWhole(series: ChartValue['series']): boolean {
   const valuesOf = (entry: ChartValue['series'][number]) => (Array.isArray(entry?.values) ? entry.values : []);
   const categories = series.reduce((most, entry) => Math.max(most, valuesOf(entry).length), 0);
   for (let at = 0; at < categories; at++) {
     const known = series.map((entry) => valuesOf(entry)[at]).filter((value): value is number => typeof value === 'number');
-    if (known.length > 0 && Math.abs(known.reduce((sum, value) => sum + value, 0) - 100) > 0.5 * known.length + 1e-9) return false;
+    if (known.some((value) => value !== 0) && Math.abs(known.reduce((sum, value) => sum + value, 0) - 100) > 0.5 * known.length + 1e-9) return false;
   }
   return true;
 }

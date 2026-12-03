@@ -362,9 +362,11 @@ and counts as crowded.
   follows from the place alone, so a slot says the same of its chart before and after the chart is written.
 - **A stacked chart** (`stack`, from 0.12.0) has a value axis that ends at its largest total, or runs from 0%
   to 100%. Its numbers stand on the parts of its bars, so no room is kept for numbers beyond the bars, and they
-  are written where every column is wide enough for the widest of them. A small stacked chart keeps its value
-  axis, which says its totals, and shows no numbers. Stacked charts are like charts only among charts with the
-  same stack.
+  are written where every column, as it is drawn, is wide enough for the widest of them: with few categories
+  a column is narrower than its place, and in a chart that reads right to left the legend at the side takes
+  its width from the columns. They are written by the parts' own values, as side by side. A small stacked
+  chart keeps its value axis, which says its totals, and shows no numbers. Stacked charts are like charts only
+  among charts with the same stack, and charts stacked to 100% share no scale.
 - **Numbers at the bars in place of a value axis is decided once for the slide.** Every small bar and column
   chart has its numbers at the bars where each of them has room for them and no small line chart or stacked
   chart stands among them (a line carries no numbers, and a small stack keeps its axis), and none has them

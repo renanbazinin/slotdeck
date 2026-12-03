@@ -295,7 +295,8 @@ export const CHART_FORMAT_NOTE = 'percent when the values are percentages (write
 export const CHART_STACK_NOTE =
   'For a column or bar chart of two series or more. none: the series stand side by side, to compare them with each other (this year and last year). ' +
   'sum: the series are parts of one total and stand on each other, so that each bar shows the total and what it is made of (sales by product, per year). ' +
-  'percent: stacked to 100%, to compare how each total divides where its size does not matter (the share of each channel, per year). The values stay the numbers the brief states.';
+  'percent: stacked to 100%, to compare how each total divides where its size does not matter (the share of each channel, per year). The values stay the numbers the brief states; ' +
+  'where they are percentages (format percent), those of each category add up to 100.';
 export const CHART_STACKS = ['none', 'sum', 'percent'] as const;
 export const PHOTO_PROMPT_NOTE = 'What the photo shows, in English: subject, setting, light and mood, in one or two sentences. No text, logos or brand names in the picture.';
 export const PHOTO_ALT_NOTE = 'Short alternative text for screen readers, in the deck language';

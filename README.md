@@ -625,7 +625,7 @@ powershell -File scripts/render-pptx.ps1 -Path out/patterns-en.pptx -OutDir out/
 - **What has been run.** The whole path was run against the Gemini Developer API with `gemini-3.8-flash` for
   text and `gemini-3.1-flash-image` for photos, in English and Hebrew. Vertex AI is supported by the adapter but
   has not been run live. Output was checked by rendering in PowerPoint on Windows; other viewers were not tested.
-- **Not built:** stacked or combined charts, speaker notes, and reading back changes made in PowerPoint.
+- **Not built:** combined charts, speaker notes, and reading back changes made in PowerPoint.
 
 ## The demo template and pictures
 

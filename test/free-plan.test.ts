@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { placeholderPhoto } from '../examples/placeholder.ts';
-import { PlanError, TOOL_NAMES, editPlan, freeSlide, generateDeck, loadTemplate, memoryStore, planDeck, planEdit, planOutline, presentationTools, renderDeck, resolveAssets, storeKeys, validateDeck, writeDeck } from '../src/index.ts';
+import { PlanError, TOOL_NAMES, editPlan, freeSlide, generateDeck, isChartValue, loadTemplate, memoryStore, planDeck, planEdit, planOutline, presentationTools, renderDeck, resolveAssets, storeKeys, validateDeck, writeDeck } from '../src/index.ts';
 import type { Brief, ChartValue, DeckPlan, DeckSpec, FreeBlockKind, Issue, JsonRequest, LlmProvider, OutlineEntry, SlideSpec, TemplateManifest } from '../src/index.ts';
 import { freePattern } from '../src/free/offer.ts';
 import { SHOWS_ON_NOTE, slotNote } from '../src/plan/catalog.ts';
@@ -1491,7 +1491,9 @@ test('a change rewrites one part of a free slide and leaves the others as they a
   assert.deepEqual(translated.rewritten, [1, 2, 3]);
   const all = schemaOf(translate.requests[1]).properties.s2 as Schema;
   assert.deepEqual(Object.keys(all.properties), ['title', ...[1, 2, 3, 4, 5, 6].flatMap((number) => [`b${number}Caption`, `b${number}Chart`]), 'b7Text']);
-  assert.ok(promptOf(translate.requests[1]).includes(`\ns2 (free: b1 to b6: 6 charts; b7: a note). Change: Translate into the new deck language.\nCurrent content: ${JSON.stringify(before.slots)}\n`));
+  // From 0.12.0 a chart is shown with its stack, "none" for one side by side, as the writer is asked for it.
+  const withStack = (slots: Record<string, unknown>) => Object.fromEntries(Object.entries(slots).map(([name, value]) => [name, isChartValue(value) ? { ...value, stack: 'none' } : value]));
+  assert.ok(promptOf(translate.requests[1]).includes(`\ns2 (free: b1 to b6: 6 charts; b7: a note). Change: Translate into the new deck language.\nCurrent content: ${JSON.stringify(withStack(before.slots))}\n`));
   assert.equal(translated.deck.slides[1]?.slots.title, 'Ventes par magasin');
   assert.deepEqual(translated.deck.slides[1]?.arrange, { columns: 3 });
 });
@@ -1732,7 +1734,7 @@ test('a chart that is written again and comes back unusable, or not at all, stay
   const result = await planEdit(demo, deck, 'North sold 20 in the last quarter', { llm, ...adaptive, maxRepairs: 1 });
   assert.equal(requests.length, 3);
   assert.deepEqual((schemaOf(requests[1]).properties.s2 as Schema).required, ['b1Chart']);
-  assert.ok(promptOf(requests[1]).includes(`\nCurrent content: ${JSON.stringify({ title: 'Sales by store', b1Caption: 'North', b1Chart: before.slots.b1Chart })}\n`), 'the chart to write again is shown with its numbers');
+  assert.ok(promptOf(requests[1]).includes(`\nCurrent content: ${JSON.stringify({ title: 'Sales by store', b1Caption: 'North', b1Chart: { ...(before.slots.b1Chart as object), stack: 'none' } })}\n`), 'the chart to write again is shown with its numbers, and its stack');
   // The line on what stays speaks of the six parts that are not written, and not of the chart that is.
   assert.match(promptOf(requests[1]), /\nWhat stays as it is and is not to be written: 2 chart "South" \(column, 4 categories\); .*; 7 note "Every store[^\n]*\nCurrent content: /);
   assert.ok(promptOf(requests[2]).includes('\nIt has these problems:\n- s2.b1Chart: nothing was written for it, and it is to be written again\n\nReturn the full content again'), promptOf(requests[2]).slice(-300));
@@ -2299,7 +2301,7 @@ test('a slide of a pattern becomes a free slide, and a new free slide is written
     s2: { title: 'North and south', b1Caption: 'North', b1Chart: north, b2Caption: 'South', b2Chart: south },
   });
   await planEdit(demo, deck, 'Two charts on slide 2: north as it is, south with 18, 14, 12, 10', { llm: again.llm, ...adaptive });
-  assert.ok(promptOf(again.requests[1]).includes(`Content of the slide it replaces: {"title":"Sales in the north","chart":${JSON.stringify(north)},`));
+  assert.ok(promptOf(again.requests[1]).includes(`Content of the slide it replaces: {"title":"Sales in the north","chart":${JSON.stringify({ ...north, stack: 'none' })},`));
   // The plan is told how to say which it is: a new part is otherwise marked as one to write, and the chart would be copied by a model.
   assert.ok(
     promptOf(again.requests[0]).includes(

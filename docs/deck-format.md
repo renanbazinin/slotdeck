@@ -247,10 +247,13 @@ they are parts of one whole:
   divides. The data stays the values the deck gave, in the chart and in Edit Data.
 - The number of a part stands in its middle, in white or black where the chart's own text colour does not read
   on the part's colour. It is the value the deck gave, at 100% too: give shares with `"format": "percent"` to
-  have the parts read 52%. A part too short for its number has none, and a small chart shows none, as any
-  small chart. A chart whose columns are narrower than its widest number, or whose horizontal bars are
-  thinner than its text is high, shows none either. No totals are written over the bars: the value axis says
-  them.
+  have the parts read 52%, or 55.5%. A part too short for its number has none, and a small chart shows none,
+  as any small chart. A chart whose columns, as they are drawn, are narrower than its widest number, or whose
+  horizontal bars are thinner than its text is high, shows none either; in a chart that reads right to left
+  the legend at the side takes its width from the columns. On one of the template's own chart layouts, a
+  chart whose names under its columns do not lie flat beside each other shows none: PowerPoint sets such
+  names on a slant and keeps more room under the plot than can be counted. No totals are written over the
+  bars: the value axis says them.
 - Values that are percentages (`"format": "percent"`) are stacked to 100% only where they add up to 100 in
   every category, give or take the half point each may have been rounded by: 33, 33 and 33 do. Stacked
   otherwise, a part that says 50% would fill some other share of its bar.

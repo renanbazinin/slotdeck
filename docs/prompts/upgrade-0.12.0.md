@@ -78,20 +78,23 @@ in the chat.
    parts of the two files under `ppt/`, not the files' bytes. The version of slotdeck is written into
    `docProps/custom.xml` where the app renders with `properties`, and into `customXml/` where it embeds the
    deck, so those parts differ.
-2. A deck with a column chart of two series and `"stack": "sum"`, taken through the app's own path from the
-   stored deck to the file: `validateDeck` reports nothing for the chart, and `ppt/charts/chart1.xml` of the
-   file contains `<c:grouping val="stacked"/>`. The same with `"stack": "percent"` contains
-   `<c:grouping val="percentStacked"/>`. This is the test that shows a dropped field.
+2. A deck with a column chart of two series of amounts (`"format": "number"`, or no format) and
+   `"stack": "sum"`, taken through the app's own path from the stored deck to the file: `validateDeck` reports
+   nothing for the chart, and `ppt/charts/chart1.xml` of the file contains `<c:grouping val="stacked"/>`. The
+   same with `"stack": "percent"` contains `<c:grouping val="percentStacked"/>`. A chart of shares
+   (`"format": "percent"`) is stacked to 100% only where the shares of each category add up to 100. This is
+   the test that shows a dropped field.
 3. The same chart as `"type": "line"` with `"stack": "sum"`: `validateDeck` gives one warning with the code
    `chart-stack-kind`, the deck renders, and the chart file contains `<c:lineChart>`.
 4. Where the app shows warnings in Hebrew: `formatIssue` of that warning with `'he'` begins with a Hebrew
    word.
 5. The tests and snapshots found in "Find out first" pass again, changed only where they pin the tools'
-   instructions (one more line), what a writer is asked for a chart (one more property, `stack`), or the
-   alternative text of a chart that is now stacked ("Stacked column chart").
+   instructions (one more line), what a writer is asked for a chart (one more property, `stack`), the content
+   a change shows a writer (each chart with its `stack`, `"none"` for one side by side), or the alternative
+   text of a chart that is now stacked ("Stacked column chart").
 
 ## Report
 
-Say which version was installed, which places carried a chart and what was changed in each, and how the four
+Say which version was installed, which places carried a chart and what was changed in each, and how the five
 warnings reach a person. Say which of the tests above ran and what they showed. Do not say a thing was checked
 that was not run.
