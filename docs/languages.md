@@ -63,7 +63,9 @@ on the right; its horizontal bars grow from the right, with their names on the r
 top. A chart whose place the software works out (on a free slide) keeps its room for the value axis mirrored with
 it. A legend of its own stands upright at the left, first series at the top: PowerPoint sets a legend under a
 chart from the left whatever direction the chart reads, while the bars of a group follow the chart. For stacked
-columns (from 0.12.0) PowerPoint lists that legend from the top part down, as the parts stand. The data behind it (Edit Data) is a sheet that reads right to left. A pie is drawn as it is. A
+columns (from 0.12.0) PowerPoint lists that legend from the top part down, as the parts stand. In a chart of
+columns and lines (from 0.13.0) the lines' own value axis, where they have one, stands on the left, opposite the
+columns' axis, between the plot and the legend. The data behind it (Edit Data) is a sheet that reads right to left. A pie is drawn as it is. A
 deck that reads left to right has charts that read left to right, whatever the manifest says.
 
 ## Why runs are marked with a language

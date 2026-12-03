@@ -220,8 +220,8 @@ A `ChartValue`, which becomes a native PowerPoint chart that can be changed with
 | --- | --- | --- | --- |
 | `type` | `"column"`, `"bar"`, `"line"` or `"pie"` | yes | `column` has vertical bars, `bar` horizontal ones. |
 | `categories` | string[] | yes | Labels along the axis, or the names of the pie slices. At least one. |
-| `series` | `{ name, values }[]` | yes | At least one. Each `values` array must have exactly one number per category, or `null` for a value that is not known. A pie takes exactly one series. |
-| `format` | `"number"` or `"percent"` | no | `percent` shows values with a percent sign (45 is shown as 45%). Any other value is ignored with a warning. |
+| `series` | `{ name, values, as?, format? }[]` | yes | At least one. Each `values` array must have exactly one number per category, or `null` for a value that is not known. A pie takes exactly one series. From 0.13.0 a series of a `column` chart can be drawn as a line: see "Columns and lines" below. |
+| `format` | `"number"` or `"percent"` | no | `percent` shows values with a percent sign (45 is shown as 45%). Any other value is ignored with a warning. In a chart of columns and lines it is the columns' format. |
 | `stack` | `"sum"` or `"percent"` | no | From 0.12.0. Sets the series of a `column` or `bar` chart on each other: see "Stacked charts" below. Left out, the series stand side by side. Any other value is ignored with a warning. |
 
 Bars start at zero. Colours and fonts come from the manifest.
@@ -266,13 +266,45 @@ they are parts of one whole:
   a value under nothing (`chart-stack-below-zero`) or with percentages that do not add up to 100
   (`chart-stack-not-whole`), a value other than the two (`chart-stack-unknown`). None of them stops a deck.
 
+**Columns and lines.** From 0.13.0 a series of a `column` chart can be drawn as a line over the columns of the
+others, for a rate or a target over amounts:
+
+```json
+"chart": {
+  "type": "column",
+  "categories": ["2023", "2024", "2025"],
+  "series": [
+    { "name": "Revenue", "values": [510, 580, 690] },
+    { "name": "Margin", "values": [14, 11, 16], "as": "line", "format": "percent" }
+  ]
+}
+```
+
+- `"as": "line"` draws the series as a line. The chart keeps at least one series of columns; the series keep
+  their colours and their columns in Edit Data, in the order given.
+- A line's `format` is how its values are shown, where that is not the chart's: the chart's `format` is the
+  columns'.
+- The lines share the columns' value axis, which then reaches the larger of both, unless they cannot be read
+  on it: a line in another format than the chart's, columns stacked to 100%, or lines and columns whose
+  largest values (a stack's by its top) are 4 times apart or more. Then the lines have a value axis of their
+  own at the far side of the plot, without gridlines, in the format of the first line; all lines share it.
+  On a slide the software lays out, its labels stand on the gridlines of the columns' axis.
+- `stack` stacks the columns alone, where they are two series or more; a line stands over the stack. One
+  series of columns under a line is told by `chart-stack-one-series`.
+- No numbers are written at the columns nor on the lines: the value axes say them.
+- A chart that reads right to left has its columns' axis on the right and the lines' axis on the left.
+- In a `bar`, `line` or `pie` chart, in a column chart whose every series is a line, and for a value other
+  than `"line"` or `"column"`, `as` is ignored and `validateDeck` says so (`chart-line-ignored`). The chart is
+  drawn as without it.
+
 A value that is not known is `null`: the chart leaves a gap there (no bar, no point on a line, an empty cell in
 Edit Data), where a 0 would tell the reader it was nothing. A chart needs at least one value that is known. Before
 0.7.0, `null` was drawn as 0.
 
 The chart's frame carries alternative text that says its kind and its values, such as "Column chart of Revenue:
 Q1 12, Q2 15, Q3 19", in Hebrew for a deck in Hebrew that reads right to left. From 0.7.0; before, it named the
-kind and the series only. A stacked chart is named so: "Stacked column chart", "100% stacked bar chart".
+kind and the series only. A stacked chart is named so: "Stacked column chart", "100% stacked bar chart". A
+chart of columns and lines is a "Column and line chart", and a line in a format of its own says its values so.
 
 ### Leaving a slot out
 

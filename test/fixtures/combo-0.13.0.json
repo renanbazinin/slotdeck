@@ -1,0 +1,171 @@
+{
+  "combo ltr": {
+    "version": 1,
+    "title": "Riverbend Bike Share: rides and margins",
+    "brief": "Hand-written fixture for charts of columns and lines on the demo template. The organization and all its numbers are invented.",
+    "language": "en",
+    "direction": "ltr",
+    "fields": { "organizationDepartment": "Riverbend Bike Share  |  Season review" },
+    "slides": [
+      {
+        "pattern": "chart-native",
+        "slots": {
+          "title": "Revenue grows, and so does the margin",
+          "chart": {
+            "type": "column",
+            "categories": ["2022", "2023", "2024", "2025"],
+            "series": [
+              { "name": "Revenue", "values": [420, 510, 580, 690] },
+              { "name": "Margin", "values": [12.5, 14, 11, 16], "as": "line", "format": "percent" }
+            ]
+          },
+          "chartDescription": "Revenue in thousands, as columns; the margin in percent, as a line on the axis at the right.",
+          "takeawayText": "The margin holds as revenue grows."
+        }
+      },
+      {
+        "pattern": "chart-native",
+        "slots": {
+          "title": "Rides against the target",
+          "chart": {
+            "type": "column",
+            "categories": ["Q1", "Q2", "Q3", "Q4"],
+            "series": [
+              { "name": "Rides", "values": [120, 150, 180, 240] },
+              { "name": "Target", "values": [140, 160, 200, 220], "as": "line" }
+            ]
+          },
+          "chartDescription": "Rides in thousands, and the target for each quarter on the same axis.",
+          "takeawayText": "Only the fourth quarter beat its target."
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": ["chart"],
+        "slots": {
+          "title": "Members and day passes against the target",
+          "b1Chart": {
+            "type": "column",
+            "categories": ["Q1", "Q2", "Q3", "Q4"],
+            "series": [
+              { "name": "Members", "values": [120, 150, 180, 240] },
+              { "name": "Day passes", "values": [80, 90, 60, 110] },
+              { "name": "Target", "values": [180, 220, 260, 300], "as": "line" }
+            ],
+            "stack": "sum"
+          }
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": ["chart", "chart"],
+        "slots": {
+          "title": "Two stations",
+          "b1Chart": {
+            "type": "column",
+            "categories": ["Spring", "Summer", "Autumn"],
+            "series": [
+              { "name": "Rides", "values": [42000, 58000, 37000] },
+              { "name": "Repeat riders", "values": [31, 44, 28], "as": "line", "format": "percent" }
+            ]
+          },
+          "b1Caption": "Harbour station",
+          "b2Chart": {
+            "type": "column",
+            "categories": ["Spring", "Summer", "Autumn"],
+            "series": [
+              { "name": "Rides", "values": [21000, 44000, 18000] },
+              { "name": "Repeat riders", "values": [25, 39, 22], "as": "line", "format": "percent" }
+            ]
+          },
+          "b2Caption": "Park station"
+        }
+      }
+    ]
+  },
+  "combo rtl": {
+    "version": 1,
+    "title": "אופני הנהר: רכיבות ורווחיות",
+    "brief": "Hand-written fixture for charts of columns and lines that read right to left, on the demo template. The organization and all its numbers are invented.",
+    "language": "he",
+    "direction": "rtl",
+    "chartDirection": "rtl",
+    "fields": { "organizationDepartment": "אופני הנהר  |  סיכום עונה" },
+    "slides": [
+      {
+        "pattern": "chart-native",
+        "slots": {
+          "title": "ההכנסות גדלות, וגם הרווחיות",
+          "chart": {
+            "type": "column",
+            "categories": ["2022", "2023", "2024", "2025"],
+            "series": [
+              { "name": "הכנסות", "values": [420, 510, 580, 690] },
+              { "name": "רווחיות", "values": [12.5, 14, 11, 16], "as": "line", "format": "percent" }
+            ]
+          },
+          "chartDescription": "ההכנסות באלפים, כעמודות; הרווחיות באחוזים, כקו על הציר שמשמאל.",
+          "takeawayText": "הרווחיות נשמרת גם כשההכנסות גדלות."
+        }
+      },
+      {
+        "pattern": "chart-native",
+        "slots": {
+          "title": "רכיבות מול היעד",
+          "chart": {
+            "type": "column",
+            "categories": ["רבעון 1", "רבעון 2", "רבעון 3", "רבעון 4"],
+            "series": [
+              { "name": "רכיבות", "values": [120, 150, 180, 240] },
+              { "name": "יעד", "values": [140, 160, 200, 220], "as": "line" }
+            ]
+          },
+          "chartDescription": "רכיבות באלפים, והיעד של כל רבעון על אותו ציר.",
+          "takeawayText": "רק הרבעון הרביעי עבר את היעד."
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": ["chart"],
+        "slots": {
+          "title": "מנויים וכרטיס יומי מול היעד",
+          "b1Chart": {
+            "type": "column",
+            "categories": ["רבעון 1", "רבעון 2", "רבעון 3", "רבעון 4"],
+            "series": [
+              { "name": "מנויים", "values": [120, 150, 180, 240] },
+              { "name": "כרטיס יומי", "values": [80, 90, 60, 110] },
+              { "name": "יעד", "values": [180, 220, 260, 300], "as": "line" }
+            ],
+            "stack": "sum"
+          }
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": ["chart", "chart"],
+        "slots": {
+          "title": "שתי תחנות",
+          "b1Chart": {
+            "type": "column",
+            "categories": ["אביב", "קיץ", "סתיו"],
+            "series": [
+              { "name": "רכיבות", "values": [42000, 58000, 37000] },
+              { "name": "רוכבים חוזרים", "values": [31, 44, 28], "as": "line", "format": "percent" }
+            ]
+          },
+          "b1Caption": "תחנת הנמל",
+          "b2Chart": {
+            "type": "column",
+            "categories": ["אביב", "קיץ", "סתיו"],
+            "series": [
+              { "name": "רכיבות", "values": [21000, 44000, 18000] },
+              { "name": "רוכבים חוזרים", "values": [25, 39, 22], "as": "line", "format": "percent" }
+            ]
+          },
+          "b2Caption": "תחנת הפארק"
+        }
+      }
+    ]
+  }
+}
