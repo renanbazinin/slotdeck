@@ -4,7 +4,7 @@ This is a prompt for a coding agent working in an app built on slotdeck 0.12.0 o
 column chart draw a series as a line over its columns (a margin in percent over revenue), and draws milestones
 asked to stand one under the other as a vertical timeline. Both are on with the upgrade: no manifest changes
 and nothing is switched on in a studio. What is left for the app is to carry a series' two new fields from the
-planner to the renderer, and to show one new warning.
+planner to the renderer, and to show two new warnings.
 
 Paste everything below the line to the agent. Server logic only, for slotdeck 0.13.0 or later.
 
@@ -17,7 +17,7 @@ Change nothing else in how the app plans, stores or renders, and add no screen.
 
 1. Upgrade to slotdeck 0.13.0 or later.
 2. Let a chart series' `as` and `format` through wherever the app's own code copies, checks or stores a chart.
-3. Show the new warning, `chart-line-ignored`, as the app shows any warning.
+3. Show the two new warnings, `chart-line-ignored` and `chart-line-format`, as the app shows any warning.
 4. Prove it with the tests below.
 
 The references are "0.13.0" at the top of `node_modules/slotdeck/docs/changelog.md` and "Columns and lines"
@@ -60,11 +60,12 @@ Left out, the series is a column, as before.
 columns in the person's words. An app that builds its prompt from `tools.instructions` has it. An app that
 keeps a copy of the lines replaces the copy with `tools.instructions`.
 
-**4. The warning.** An `as` that is not drawn (in a bar, line or pie chart, in a column chart whose every
+**4. The warnings.** An `as` that is not drawn (in a bar, line or pie chart, in a column chart whose every
 series is a line, or a value other than `line`) is told by `chart-line-ignored`; the series is drawn as the
-chart's own kind and the deck is made. An app that shows warnings with `formatIssue` shows it, in Hebrew too,
-with no change. An app with a table of its own by code adds it, or falls back to `formatIssue` for a code its
-table does not have.
+chart's own kind and the deck is made. A line in another format than the chart's first line is left out and
+told by `chart-line-format`. An app that shows warnings with `formatIssue` shows both, in Hebrew too, with no
+change. An app with a table of its own by code adds them, or falls back to `formatIssue` for a code its table
+does not have.
 
 ## Tests
 

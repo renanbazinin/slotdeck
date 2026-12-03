@@ -372,7 +372,8 @@ and counts as crowded.
   a small one keeps its value axis. Its value axis reaches its lines where they share it. Where they have an
   axis of their own, its plot keeps room for that axis's labels at the far side, on the left of a chart that
   reads right to left, and the axis has as many steps as the columns' axis, each a round amount, so that its
-  labels stand on the columns' gridlines.
+  labels stand on the columns' gridlines. Where the lines go to a side of nothing the columns do not, the
+  lines' axis has round steps of its own.
 - **Numbers at the bars in place of a value axis is decided once for the slide.** Every small bar and column
   chart has its numbers at the bars where each of them has room for them and no small line chart, stacked
   chart or chart of columns and lines stands among them (a line carries no numbers, and a small stack keeps its

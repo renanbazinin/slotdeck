@@ -287,8 +287,10 @@ others, for a rate or a target over amounts:
 - The lines share the columns' value axis, which then reaches the larger of both, unless they cannot be read
   on it: a line in another format than the chart's, columns stacked to 100%, or lines and columns whose
   largest values (a stack's by its top) are 4 times apart or more. Then the lines have a value axis of their
-  own at the far side of the plot, without gridlines, in the format of the first line; all lines share it.
-  On a slide the software lays out, its labels stand on the gridlines of the columns' axis.
+  own at the far side of the plot, without gridlines, in the format of the first line; all lines share it,
+  and a line in another format than the first line's is left out (`chart-line-format`). On a slide the
+  software lays out, its labels stand on the gridlines of the columns' axis, where lines and columns stand on
+  the same side of nothing.
 - `stack` stacks the columns alone, where they are two series or more; a line stands over the stack. One
   series of columns under a line is told by `chart-stack-one-series`.
 - No numbers are written at the columns nor on the lines: the value axes say them.

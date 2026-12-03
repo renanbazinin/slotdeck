@@ -198,6 +198,38 @@ test('on a free slide a combo shows no numbers, keeps room for the lines\' axis 
   assert.ok(scale(all(stacked ?? '', 'valAx')[0] ?? '')[1] as number >= 400 && stacked?.includes('<c:grouping val="stacked"/>'));
 });
 
+test('on a free slide lines on the other side of nothing than the columns stand inside an axis of their own', () => {
+  const scale = (axis: string) => ['min', 'max'].map((name) => Number(new RegExp(`<c:${name} val="([\\d.-]+)"/>`).exec(axis)?.[1] ?? 0)) as [number, number];
+  const loss = { name: 'Net loss', values: [-120, -80, -50, -20] };
+  for (const values of [[5, 8, 12, 15], [-5, -8, -12, -15], [-5, 2, 12, 15]]) {
+    const [xml] = freeCharts({ b1Chart: { type: 'column', categories: years, series: [loss, { ...margin, values }] } });
+    const [min, max] = scale(all(xml ?? '', 'valAx')[1] ?? '');
+    assert.ok(min <= Math.min(...values) && max >= Math.max(...values), JSON.stringify([values, min, max]));
+  }
+});
+
+test('a spark of columns and lines on two scales keeps both value axes, unlabelled', () => {
+  const spark = (chart: ChartValue) => buildChartXml(chart, { ...slot, detail: 'spark' }, 'rId1', 'ltr', {});
+  // PowerPoint draws the series of a deleted second value axis on the scale of the first.
+  for (const axis of all(spark(marginOver), 'valAx')) assert.ok(axis.includes('<c:delete val="0"/>') && axis.includes('<c:tickLblPos val="none"/>'), axis);
+  // A spark of one scale is as before: its value axis is left out.
+  assert.equal(all(spark(target), 'valAx').length, 1);
+  assert.ok(all(spark(target), 'valAx')[0]?.includes('<c:delete val="1"/>'));
+});
+
+test('a line in another format than the first line\'s is left out, and the check says so', () => {
+  const template = loadTemplate(pptx, manifest);
+  const stores = { name: 'Stores', values: [12, 14, 15, 18], as: 'line' as const };
+  const chart = { ...marginOver, series: [revenue, margin, stores] };
+  const issues = validateDeck(template, deckOf(slide(chart)));
+  assert.deepEqual(issues.map((issue) => [issue.code, issue.message]), [['chart-line-format', 'the line "Stores" is left out: the lines of a chart stand on one axis, in the format of the first line ("percent"), and it is in another']]);
+  assert.ok(formatIssue(issues[0] as (typeof issues)[number], 'he').startsWith('הקו'));
+  const xml = strFromU8(unzipSync(renderDeck(template, deckOf(slide(chart))).pptx)['ppt/charts/chart1.xml'] as Uint8Array);
+  assert.ok(xml.includes('Margin') && !xml.includes('Stores'));
+  // Lines of one format are all kept.
+  assert.deepEqual(validateDeck(template, deckOf(slide({ ...chart, series: [revenue, margin, { ...stores, format: 'percent' }] }))), []);
+});
+
 test('on a free slide a combo shares no axis with a like chart beside it, nor a legend for the slide', () => {
   const plain: ChartValue = { type: 'column', categories: years, series: [{ name: 'Revenue', values: [42, 51, 58, 69] }, { name: 'Margin', values: [30, 28, 31, 35] }] };
   const max = (xml: string | undefined) => Number(/<c:max val="([\d.]+)"\/>/.exec(all(xml ?? '', 'valAx')[0] ?? '')?.[1]);

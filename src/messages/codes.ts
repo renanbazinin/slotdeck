@@ -54,6 +54,8 @@ export interface IssueValues {
   'chart-stack-not-whole': Record<string, never>;
   /** `as` is the value as the deck gave it, in JSON: "line" in a chart that is not a column chart or draws every series as a line, or a value that is not known. From 0.13.0. */
   'chart-line-ignored': { as: string };
+  /** `series` is the name of a line left out for a format other than the first line's, and `format` the first line's, both in JSON. From 0.13.0. */
+  'chart-line-format': { series: string; format: string };
   /** `numbers` are the values, joined with ", ". */
   'chart-values-unstated': { numbers: string; count: number };
   /** Contact details and figures in a text that the brief does not give, as they stand on the slide. */
@@ -147,6 +149,7 @@ export const ISSUE_CODES: readonly IssueCode[] = [
   'chart-stack-below-zero',
   'chart-stack-not-whole',
   'chart-line-ignored',
+  'chart-line-format',
   'chart-values-unstated',
   'text-details-unstated',
   'word-wider-than-line',

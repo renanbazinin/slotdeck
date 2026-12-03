@@ -305,7 +305,7 @@ export const CHART_SERIES_LINE: Record<'as' | 'format', JsonSchema> = {
     enum: ['column', 'line'],
     description: 'line: in a column chart, this series is drawn as a line over the columns of the others, for a rate or a target over amounts (margin % over revenue); at least one series stays columns',
   },
-  format: { type: 'string', enum: ['number', 'percent'], description: "Of a series drawn as a line, where it is not the chart's: percent when its values are percentages" },
+  format: { type: 'string', enum: ['number', 'percent'], description: "Of a series drawn as a line, where it is not the chart's: percent when its values are percentages. All lines of one chart are in one format" },
 };
 export const PHOTO_PROMPT_NOTE = 'What the photo shows, in English: subject, setting, light and mood, in one or two sentences. No text, logos or brand names in the picture.';
 export const PHOTO_ALT_NOTE = 'Short alternative text for screen readers, in the deck language';

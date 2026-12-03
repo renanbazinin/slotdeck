@@ -18,19 +18,21 @@ and a chart without the new field renders as before.
     their own, on the far side and without gridlines, when they are in another format than the chart's (a
     series `format` of its own, such as a margin in `percent` over amounts), when the columns are stacked to
     100%, or when lines and columns are 4 times apart or more. All lines share that axis, in the first line's
-    format. In a chart that reads right to left the columns' axis stands at the right and the lines' at the
-    left.
+    format, and a line in another format is left out. In a chart that reads right to left the columns' axis
+    stands at the right and the lines' at the left.
   - `stack` stacks the columns alone: two series or more of columns can stand under a line.
   - No numbers are written on such a chart: its value axes say them.
   - On a slide the software lays out it shares no scale with like charts and no legend of the slide, and the
-    labels of its second axis stand on the columns' gridlines.
+    labels of its second axis stand on the columns' gridlines, where lines and columns stand on the same
+    side of nothing.
   - Its alternative text names it "Column and line chart" ("תרשים עמודות וקו").
 
   See "Columns and lines" in [deck-format.md](deck-format.md).
-- **A warning with a code, `chart-line-ignored`,** for an `as` that is not drawn: in a bar, line or pie chart,
-  in a column chart whose every series is a line, or a value other than `line`. The series is drawn as the
-  chart's own kind and the deck is made. An unknown series `format` is told by `chart-format-unknown`.
-  `formatIssue` says both in Hebrew.
+- **Two warnings with a code.** `chart-line-ignored` for an `as` that is not drawn: in a bar, line or pie
+  chart, in a column chart whose every series is a line, or a value other than `line`. The series is drawn as
+  the chart's own kind and the deck is made. `chart-line-format` for a line left out because it is in another
+  format than the first line's. An unknown series `format` is told by `chart-format-unknown`. `formatIssue`
+  says them in Hebrew.
 - **Milestones in one column are a vertical timeline.** On a slide the software lays out, two or more
   milestones with `arrange.columns: 1` have their dots at the start edge of the slide (the right, in a deck
   that reads right to left) with one thin line through them. Each date stands level with its dot, and its
@@ -65,6 +67,8 @@ and a chart without the new field renders as before.
 - Each milestone of a timeline is at least as high as a milestone in a row. Three of them leave some room
   under their texts, and six are set at about two thirds of their size: texts of 9.5 pt where the template's
   are 14 pt.
+- A milestone's text written in several paragraphs is measured as one, and can run over the next milestone,
+  in a timeline as in a row (as on 0.12.0).
 
 ## 0.12.0
 

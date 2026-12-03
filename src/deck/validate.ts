@@ -14,7 +14,7 @@ import { said } from '../messages/en.ts';
 import type { Told } from '../messages/en.ts';
 import { DesignError, withLayouts } from '../template/compose.ts';
 import { measurerFor } from '../text/measure.ts';
-import { FREE_BLOCK_KINDS, FREE_PATTERN, columnsOf, comboOf, isChartValue, isFreeSlide, isImageRef, isTableValue, isTextValue, markedParagraphs, plainText, stackRefusal, toParagraphs } from './spec.ts';
+import { FREE_BLOCK_KINDS, FREE_PATTERN, columnsOf, comboOf, isChartValue, linesApart, isFreeSlide, isImageRef, isTableValue, isTextValue, markedParagraphs, plainText, stackRefusal, toParagraphs } from './spec.ts';
 import type { ChartValue, DeckSpec, ImageRef, SlideSpec, TableValue } from './spec.ts';
 
 export type LayoutMode = 'strict' | 'adaptive';
@@ -249,6 +249,9 @@ export function resolveSlot(
     if (value.format === 'percent' || value.format === 'number') chart.format = value.format;
     // A stack is kept as the deck states it: where the chart cannot be drawn so, the renderer draws it without (`stackOf`), and the check says why.
     if (value.stack === 'sum' || value.stack === 'percent') chart.stack = value.stack;
+    // A line in another format than the first line's would be read on that line's axis: it is left out, and the check says so.
+    const apart = linesApart(chart);
+    if (apart.length > 0) chart.series = series.filter((_, at) => !apart.includes(at));
     return { action: { type: 'chart', chart } };
   }
 
@@ -495,6 +498,12 @@ export function checkDeck(manifest: TemplateManifest, deck: DeckSpec, options: V
         const asked = (Array.isArray(given) ? given : []).map((entry) => (entry as { as?: unknown } | null | undefined)?.as).filter((as) => as !== undefined && as !== null && as !== 'column');
         const ignored = asked.find((as) => as !== 'line') ?? (asked.length > 0 && !comboOf(action.chart) ? 'line' : undefined);
         if (ignored !== undefined) warn(said('chart-line-ignored', { as: String(JSON.stringify(ignored)) }));
+        const raw = slide.slots[source] as { type?: ChartValue['type']; format?: ChartValue['format'] };
+        const entries = (Array.isArray(given) ? given : []) as ChartValue['series'];
+        const first = comboOf(action.chart)?.format;
+        for (const at of linesApart({ type: raw.type as ChartValue['type'], format: raw.format, series: entries })) {
+          warn(said('chart-line-format', { series: String(JSON.stringify(plainText(entries[at]?.name).trim())), format: String(JSON.stringify(first)) }));
+        }
         const seriesFormat = (Array.isArray(given) ? given : []).map((entry) => (entry as { format?: unknown } | null | undefined)?.format).find((format) => format !== undefined && format !== 'number' && format !== 'percent');
         if (seriesFormat !== undefined) warn(said('chart-format-unknown', { format: String(JSON.stringify(seriesFormat)) }));
       }

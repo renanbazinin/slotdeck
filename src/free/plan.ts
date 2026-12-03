@@ -1500,7 +1500,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       /**
        * The lines' own axis, where they have one, has its labels on the gridlines of the columns'
        * axis: as many steps, each a round amount in the lines' unit, the smallest that holds them.
-       * Lines under nothing beside columns that are not have an axis of their own steps.
+       * Lines on a side of nothing the columns' axis does not reach have an axis of their own steps.
        */
       const { lineLook } = way;
       const linesOn = (axis: { min: number; max: number; step: number }) => {
@@ -1510,7 +1510,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
         const grain = lineLook.divisor / 10 ** lineLook.decimals;
         const [under, over] = [axis.min / axis.step, axis.max / axis.step];
         const tidy = (value: number) => Number(value.toPrecision(12));
-        const step = lowest < 0 && !(under < 0) ? undefined : roundAxis(Math.max(highest / over, under < 0 ? lowest / under : 0), 1, grain).step;
+        const step = (lowest < 0 && !(under < 0)) || (highest > 0 && !(over > 0)) ? undefined : roundAxis(Math.max(over > 0 ? highest / over : 0, under < 0 ? lowest / under : 0), 1, grain).step;
         const span = step === undefined ? roundSpan(lowest, highest, { steps: withAxis.reduce((fewest, entry) => Math.min(fewest, stepsOf(entry)), Infinity), grain, unit: lineLook.divisor }) : { min: tidy(step * under), max: tidy(step * over), step };
         for (const entry of unit) (drawnOf.get(entry) as ChartDrawn).lineAxis = { max: span.max, ...(axisOf(entry) ? { step: span.step } : {}), ...(span.min !== 0 ? { min: span.min } : {}) };
       };

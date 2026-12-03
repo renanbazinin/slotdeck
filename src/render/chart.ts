@@ -410,7 +410,11 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   const size = slot.text?.size ?? 10;
   const below = values.some((value) => value < 0);
   const end = drawn?.axis;
-  const valueShown = drawn && !spark ? `<c:delete val="${drawn.valueAxis === false ? 1 : 0}"/>` : shown;
+  // A spark of columns and lines on two scales keeps both value axes, unlabelled: PowerPoint draws
+  // the series of a deleted second value axis on the scale of the first.
+  const twoScales = spark && !!combo?.ownAxis;
+  const valueShown = twoScales ? '<c:delete val="0"/>' : drawn && !spark ? `<c:delete val="${drawn.valueAxis === false ? 1 : 0}"/>` : shown;
+  const valueText = twoScales ? `${axisTicks}<c:tickLblPos val="none"/>` : axisText;
   // A stack to 100% has an axis of shares, whatever its values are: from nothing to the whole, in quarters where it is left to itself.
   const whole = stack === 'percent';
   const scaling = end ? `<c:max val="${end.max}"/><c:min val="${end.min ?? 0}"/>` : whole ? '<c:max val="1"/><c:min val="0"/>' : zeroBased ? '<c:min val="0"/>' : '';
@@ -469,7 +473,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
     `${shown}<c:axPos val="${horizontal ? (mirrored ? 'r' : 'l') : 'b'}"/><c:numFmt formatCode="General" sourceLinked="0"/>${drawn || (stack && below) ? `${axisTicks}<c:tickLblPos val="${below ? 'low' : 'nextTo'}"/>` : axisText}${axisLine}${drawn ? upright : ''}` +
     `<c:crossAx val="${valueAxisId}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>${drawn ? `<c:tickLblSkip val="${skip(horizontal)}"/>` : ''}<c:noMultiLvlLbl val="0"/></c:catAx>` +
     `<c:valAx><c:axId val="${valueAxisId}"/><c:scaling><c:orientation val="${horizontal && mirrored ? 'maxMin' : 'minMax'}"/>${scaling}</c:scaling>` +
-    `${valueShown}<c:axPos val="${horizontal ? 'b' : mirrored ? 'r' : 'l'}"/>${gridlines}<c:numFmt formatCode="${escapeXmlAttr(axisFormat)}" sourceLinked="0"/>${axisText}` +
+    `${valueShown}<c:axPos val="${horizontal ? 'b' : mirrored ? 'r' : 'l'}"/>${gridlines}<c:numFmt formatCode="${escapeXmlAttr(axisFormat)}" sourceLinked="0"/>${valueText}` +
     `<c:spPr>${noLine}</c:spPr><c:crossAx val="${categoryAxisId}"/><c:crosses val="${horizontal ? 'max' : 'autoZero'}"/><c:crossBetween val="between"/>${majorUnit !== undefined ? `<c:majorUnit val="${majorUnit}"/>` : ''}</c:valAx>`;
   const axisIds = `<c:axId val="${categoryAxisId}"/><c:axId val="${valueAxisId}"/>`;
   /**
@@ -612,7 +616,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
       : '';
     const lineAxes = combo?.ownAxis
       ? `<c:valAx><c:axId val="${lineValueAxisId}"/><c:scaling><c:orientation val="minMax"/>${lineEnd ? `<c:max val="${lineEnd.max}"/><c:min val="${lineEnd.min ?? 0}"/>` : lineValues.every((value) => value >= 0) ? '<c:min val="0"/>' : ''}</c:scaling>` +
-        `${shown}<c:axPos val="${mirrored ? 'l' : 'r'}"/><c:numFmt formatCode="${escapeXmlAttr(lineLook ? formatCode(lineLook, Math.max(lineStepDecimals ?? lineLook.decimals, 0), true) : lineFormat)}" sourceLinked="0"/>${axisText}` +
+        `${twoScales ? valueShown : shown}<c:axPos val="${mirrored ? 'l' : 'r'}"/><c:numFmt formatCode="${escapeXmlAttr(lineLook ? formatCode(lineLook, Math.max(lineStepDecimals ?? lineLook.decimals, 0), true) : lineFormat)}" sourceLinked="0"/>${valueText}` +
         `<c:spPr>${noLine}</c:spPr><c:crossAx val="${lineCategoryAxisId}"/><c:crosses val="max"/><c:crossBetween val="between"/>${lineEnd?.step !== undefined ? `<c:majorUnit val="${lineEnd.step}"/>` : ''}</c:valAx>` +
         `<c:catAx><c:axId val="${lineCategoryAxisId}"/><c:scaling><c:orientation val="${mirrored ? 'maxMin' : 'minMax'}"/></c:scaling><c:delete val="1"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="0"/>${axisText}` +
         `<c:crossAx val="${lineValueAxisId}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>`

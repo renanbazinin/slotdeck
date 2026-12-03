@@ -328,6 +328,20 @@ function linesOf(chart: Pick<ChartValue, 'type' | 'series'>): number[] {
   return lines.length < chart.series.length ? lines : [];
 }
 
+/**
+ * The places of the lines of a combo that are in another format than the first line's. All lines
+ * stand on one axis, in the first line's format, where such a line would be misread: it is left
+ * out, and the check says so (`chart-line-format`). From 0.13.0.
+ */
+export function linesApart(chart: Pick<ChartValue, 'type' | 'series'> & Pick<Partial<ChartValue>, 'format'>): number[] {
+  const lines = linesOf(chart);
+  const formatOf = (at: number) => {
+    const format = chart.series[at]?.format;
+    return format === 'number' || format === 'percent' ? format : chart.format === 'percent' ? 'percent' : 'number';
+  };
+  return lines.filter((at) => formatOf(at) !== formatOf(lines[0] as number));
+}
+
 /** The columns of a chart alone: a combo without its lines (see {@link comboOf}), and any other chart as it is. A stack is asked of these. */
 export function columnsOf<T extends Pick<ChartValue, 'type' | 'series'>>(chart: T): T {
   const lines = linesOf(chart);
