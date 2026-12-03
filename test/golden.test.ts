@@ -225,3 +225,20 @@ for (const [name, deck] of Object.entries(stackedDecks)) {
     assert.deepEqual({ parts: partsHash(file), warnings: warnings.length }, { parts: stackedHashes[name], warnings: 0 }, `"${name}" is not what 0.12.0 rendered`);
   });
 }
+
+// Decks with milestones, as 0.12.0 drew them (test/fixtures/milestones-0.12.0.json): a row of four,
+// a row with a note under it, a row on a band, twelve in two rows, and one milestone asked to stand
+// in one column, reading left to right and right to left. A deck stored then renders the same after
+// an upgrade.
+const milestoneDecks = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'milestones-0.12.0.json'), 'utf8')) as Record<string, DeckSpec>;
+const milestoneHashes: Record<string, string> = {
+  'milestones ltr': '9b255d9e2c08e340',
+  'milestones rtl': '1f8d7a38b70cb183',
+};
+
+for (const [name, deck] of Object.entries(milestoneDecks)) {
+  test(`renders as 0.12.0 did: ${name}`, () => {
+    const { pptx: file, warnings } = renderDeck(demo(), deck, { layout: 'adaptive' });
+    assert.deepEqual({ parts: partsHash(file), warnings: warnings.length }, { parts: milestoneHashes[name], warnings: 0 }, `"${name}" is not what 0.12.0 rendered`);
+  });
+}
