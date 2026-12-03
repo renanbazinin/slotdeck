@@ -301,22 +301,29 @@ export interface ChartWriting {
   language?: string;
   /**
    * The frame of the chart on its slide, in points, for a chart whose slot states no place
-   * (`slot.drawn`): a stacked chart leaves the number out of a part too short to hold it. Left
-   * out, every part of such a chart has its number.
+   * (`slot.drawn`): a stacked chart writes its numbers only where its bars are thick enough for
+   * them, and leaves the number out of a part too short to hold it. Left out, every part of such
+   * a chart has its number.
    */
   frame?: { width: number; height: number };
 }
 
-/** The share of a stacked chart's frame that its plot takes along its values, where PowerPoint sets the plot itself: over the names of the categories and a legend, or beside the names. */
-const PLOT_SHARE = { column: 0.68, bar: 0.74 };
+/**
+ * How much of the plot the software would count for a chart PowerPoint is left to lay out in a
+ * frame: PowerPoint keeps more room around a plot than is counted here (`plotMargins`). Measured
+ * on a slot 504 pt wide and 329 pt high, with a legend under the plot and with one at its side,
+ * the plot was 2% under what is counted to 6% over it; a tenth less is under it in every case.
+ */
+const PLOT_LEFT_TO_POWERPOINT = 0.9;
 
 /**
  * The colour of a number that stands on a part of a stacked bar: the chart's own text colour
  * where that reads on the part (`undefined`: nothing is stated for the number), and white or
- * black otherwise, whichever reads better.
+ * black otherwise, whichever reads better. A chart that states no text colour takes its theme's,
+ * which is light on a dark template: its numbers are stated, each as it reads on its part.
  */
 export function numberOn(part: string, own: string | undefined): string | undefined {
-  if (contrast(hex(own ?? '000000'), hex(part)) >= 4.5) return undefined;
+  if (own !== undefined && contrast(hex(own), hex(part)) >= 4.5) return undefined;
   return contrast('FFFFFF', hex(part)) >= contrast('000000', hex(part)) ? 'FFFFFF' : '000000';
 }
 
@@ -465,23 +472,56 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
     plot = `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${dataLabels(format, 'none')}<c:marker val="${spark ? 0 : 1}"/>${axisIds}</c:lineChart>${axes(false)}`;
   } else {
     const horizontal = chart.type === 'bar';
+    const written = (value: number) => (look ? shownAs(value, look) : `${value}${percent ? '%' : ''}`);
+    // The ends of a stacked chart's axis, in the unit of its values: as they are given, or about
+    // where PowerPoint puts them. Left to itself PowerPoint ends an axis a twentieth of its length
+    // past the longest bar, at the next step: the guess is no shorter than that.
+    const low = ends.reduce((least, each) => Math.min(least, each.down), 0);
+    const high = ends.reduce((most, each) => Math.max(most, each.up), 0);
+    const guess = roundSpan(low, high, { steps: 4 });
+    const past = (value: number) => (guess.step > 0 ? Math.ceil((1.05 * Math.abs(value)) / guess.step - 1e-9) * guess.step : Math.abs(value));
+    const span = end ? end.max - (end.min ?? 0) : Math.max(guess.max - guess.min, past(high) + past(low));
+    /**
+     * The plot of a stacked chart, in points: `along` is the length its categories share, `across`
+     * the length its values are drawn on. Where the chart's place is known it is the counted plot.
+     * On a slot of a template PowerPoint lays the plot out: there it is guessed from the frame
+     * (`writing.frame`), as the plot the software would count in it and a tenth less. `undefined`
+     * where the frame is not known.
+     */
+    const stackPlot = (): { along: number; across: number } | undefined => {
+      const frame = drawn ? { width: drawn.width, height: drawn.height } : writing.frame;
+      if (!frame) return undefined;
+      const sized = (w: number, h: number) => (horizontal ? { along: h, across: w } : { along: w, across: h });
+      if (drawn) return margins ? sized(frame.width - margins.left - margins.right, frame.height - margins.top - margins.bottom) : undefined;
+      const names = chart.categories.reduce((most, category) => Math.max(most, category.length), 1);
+      // The labels of its axis are written as they are given: "3500000", and "100%" for shares.
+      const axis = whole ? 4 : Math.max(String(low < 0 ? -past(low) : 0).length, String(past(high)).length) + (percent ? 1 : 0);
+      const kept = plotMargins({ horizontal, size, names, axis, legend: ownLegend && !sideLegend });
+      const side = sideLegend ? legendWide + 0.6 * size : 0;
+      return sized(PLOT_LEFT_TO_POWERPOINT * (frame.width - kept.left - kept.right - side), PLOT_LEFT_TO_POWERPOINT * (frame.height - kept.top - kept.bottom));
+    };
+    const stackedIn = stack ? stackPlot() : undefined;
+    /**
+     * Whether a stacked chart on a slot of a template has room for numbers on its bars at all: a
+     * column as wide as the widest of them, a horizontal bar as thick as they are high, as a slide
+     * the software lays out asks of its charts. A number wider than its column would lose its
+     * ends, white on the page; and numbers on some columns only read as if the others had none.
+     */
+    const stackHolds = (): boolean => {
+      if (drawn || !stackedIn) return true;
+      const each = stackedIn.along / (Math.max(1, chart.categories.length) * (1 + gapWidth(horizontal) / 100));
+      const widest = values.reduce((most, value) => Math.max(most, written(value).length), 1);
+      return horizontal ? each >= 0.95 * size : each >= 1.05 * widest * 0.55 * size;
+    };
+    const stackNumbered = !!stack && numbers && stackHolds();
     /**
      * The numbers of one series of a stacked chart: each in the middle of its part, in a colour
      * that reads on it, and none on a part too short to hold its number, nor on a part of nothing.
-     * How long a part is drawn follows from the plot and its axis where the chart's place is
-     * known, and from its frame where PowerPoint sets them (`writing.frame`).
+     * How long a part is drawn follows from the plot and the axis (see `stackPlot`).
      */
     const stackNumbers = (index: number): string => {
-      if (!stack || !numbers) return '';
-      const frame = drawn ? { width: drawn.width, height: drawn.height } : writing.frame;
-      const share = horizontal ? PLOT_SHARE.bar : PLOT_SHARE.column;
-      const across = !frame ? undefined : margins ? (horizontal ? frame.width - margins.left - margins.right : frame.height - margins.top - margins.bottom) : share * (horizontal ? frame.width : frame.height);
-      // The length of the axis, in the unit of the values: as it is given, or about as PowerPoint rounds it.
-      const low = ends.reduce((least, each) => Math.min(least, each.down), 0);
-      const high = ends.reduce((most, each) => Math.max(most, each.up), 0);
-      const guess = roundSpan(low, high, { steps: 4 });
-      const span = end ? end.max - (end.min ?? 0) : guess.max - guess.min;
-      const written = (value: number) => (look ? shownAs(value, look) : `${value}${percent ? '%' : ''}`);
+      if (!stackNumbered) return '';
+      const across = stackedIn?.across;
       const without = (chart.series[index]?.values ?? [])
         .flatMap((value, at) => {
           if (typeof value !== 'number') return [];

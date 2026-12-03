@@ -70,6 +70,23 @@ test('which charts stack: columns and bars of two series or more, and to 100% on
   assert.deepEqual(stackEnds(mixed), [{ up: 120, down: -40 }, { up: 150, down: 0 }, { up: 180, down: -60 }]);
   // A value that names no stack asks for none.
   assert.equal(stackOf({ ...riders, stack: 'stacked' as 'sum' }), undefined);
+
+  // Values that are percentages are stacked to 100% only where they make a whole in every category:
+  // stacked otherwise, a part that says 50% would fill five sixths of its bar.
+  const shares = (first: Array<number | null>, second: Array<number | null>): ChartValue => ({ type: 'column', categories: ['2023', '2024', '2025'], series: [{ name: 'Web', values: first }, { name: 'App', values: second }], format: 'percent', stack: 'percent' });
+  assert.equal(stackRefusal(shares([30, 40, 50], [50, 20, 10])), 'not-whole');
+  assert.equal(stackOf(shares([30, 40, 50], [50, 20, 10])), undefined);
+  assert.equal(stackOf(shares([30, 40, 50], [70, 60, 50])), 'percent');
+  // Each value may have been rounded by half a point: 33, 33 and 33 make a whole, 49 and 50 do, 48 and 50 do not.
+  assert.equal(stackOf({ ...shares([33, 33, 34], [33, 34, 33]), series: [...shares([33, 33, 34], [33, 34, 33]).series, { name: 'Branch', values: [33, 33, 33] }] }), 'percent');
+  assert.equal(stackOf(shares([49, 50, 50], [50, 50, 50])), 'percent');
+  assert.equal(stackRefusal(shares([48, 50, 50], [50, 50, 50])), 'not-whole');
+  // A category with no value known says nothing; one that knows a part of its whole is no whole.
+  assert.equal(stackOf(shares([60, null, 50], [40, null, 50])), 'percent');
+  assert.equal(stackRefusal(shares([60, 40, 50], [40, null, 50])), 'not-whole');
+  // The same values as amounts are stacked as they are, to 100% too: nothing says they are shares.
+  assert.equal(stackOf({ ...shares([30, 40, 50], [50, 20, 10]), format: 'number' }), 'percent');
+  assert.equal(stackOf({ ...shares([30, 40, 50], [50, 20, 10]), stack: 'sum' }), 'sum');
 });
 
 test('a stacked chart is drawn by PowerPoint\'s own grouping, and a stack to 100% has an axis of shares', () => {
@@ -105,7 +122,9 @@ test('the numbers of a stack stand on its parts, in a colour that reads there, a
   // On the chart's own colours: its near-black text reads on the green and the orange, and not on the purple.
   assert.deepEqual([numberOn('00A252', '0C0C0C'), numberOn('6924E8', '0C0C0C'), numberOn('F4A259', '0C0C0C')], [undefined, 'FFFFFF', undefined]);
   // A grey that reads on a white page reads on neither a dark part nor a mid one.
-  assert.deepEqual([numberOn('0E7C7B', '5C6B73'), numberOn('F4A259', '5C6B73'), numberOn('1B2A41', undefined)], ['FFFFFF', '000000', 'FFFFFF']);
+  assert.deepEqual([numberOn('0E7C7B', '5C6B73'), numberOn('F4A259', '5C6B73')], ['FFFFFF', '000000']);
+  // A chart that states no text colour takes its theme's, which is light on a dark template: the number is stated on every part.
+  assert.deepEqual([numberOn('1B2A41', undefined), numberOn('FBE9C7', undefined), numberOn('F4A259', undefined)], ['FFFFFF', '000000', '000000']);
 
   const framed = build({ ...riders, stack: 'sum' }, { frame: { width: 400, height: 250 } });
   const [members, passes, tourists] = seriesOf(framed) as [string, string, string];
@@ -126,6 +145,36 @@ test('the numbers of a stack stand on its parts, in a colour that reads there, a
   assert.ok(second.includes('<c:ptCount val="3"/><c:pt idx="0"><c:v>80</c:v></c:pt><c:pt idx="2"><c:v>0</c:v></c:pt>') && second.includes('<c:dLbl><c:idx val="2"/><c:delete val="1"/></c:dLbl>') && !second.includes('<c:idx val="1"/><c:delete'));
   // A small chart shows no numbers, stacked or not.
   assert.ok(!buildChartXml({ ...riders, stack: 'sum' }, { ...slot, detail: 'compact' }, 'rId1').includes('<c:showVal val="1"/>'));
+});
+
+test('on a chart slot a stacked chart has numbers only where its bars are thick enough for the widest of them', () => {
+  const quarters = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8'];
+  const wide = (count: number, scale: number): ChartValue => ({
+    type: 'column',
+    categories: quarters.slice(0, count),
+    series: [
+      { name: 'Loans', values: quarters.slice(0, count).map((_, at) => (1250 + at * 90) * scale) },
+      { name: 'Deposits', values: quarters.slice(0, count).map((_, at) => (980 - at * 30) * scale) },
+      { name: 'Fees', values: quarters.slice(0, count).map((_, at) => (450 + at * 20) * scale) },
+    ],
+    stack: 'sum',
+  });
+  // The frame of a chart slot half a slide wide. Numbers of seven digits are wider than each of eight
+  // columns: written all the same, they lose their ends, white on the page past the column's edge.
+  const frame = { width: 504, height: 329 };
+  const numbered = (xml: string) => xml.includes('<c:showVal val="1"/>');
+  assert.ok(!numbered(build(wide(8, 1000), { frame })), 'eight columns, numbers of seven digits');
+  assert.ok(numbered(build(wide(8, 1), { frame })), 'eight columns, numbers of four digits');
+  assert.ok(numbered(build(wide(4, 1000), { frame })), 'four columns, numbers of seven digits');
+  // No column of the chart has a number then: numbers on some columns only read as if the others had none.
+  assert.ok(seriesOf(build(wide(8, 1000), { frame })).every((series) => !series.includes('<c:dLbls>')));
+  // A legend at the side takes its width from the columns: a chart that reads right to left holds less.
+  assert.ok(numbered(build(wide(8, 100), { frame })) && !numbered(build(wide(8, 100), { frame, mirrored: true }, 'rtl')), 'eight columns, numbers of six digits');
+  // Horizontal bars hold their numbers while each is as thick as its text is high.
+  const many = (count: number): ChartValue => ({ type: 'bar', categories: Array.from({ length: count }, (_, at) => `Branch ${at + 1}`), series: [{ name: 'In', values: Array.from({ length: count }, () => 60) }, { name: 'Out', values: Array.from({ length: count }, () => 40) }], stack: 'sum' });
+  assert.ok(numbered(build(many(8), { frame })) && !numbered(build(many(30), { frame })));
+  // Where the frame is not known the chart is written with its numbers, as a chart side by side is.
+  assert.ok(numbered(build(wide(8, 1000))));
 });
 
 test('a stacked chart that reads right to left starts at the right, with its legend upright at the left', () => {
@@ -158,6 +207,9 @@ test('a stack a chart cannot be drawn with is told by a warning with a code, in 
   const mixed = { ...riders, series: [riders.series[0], { name: 'Refunds', values: [-40, -20, -60] }] };
   assert.deepEqual(told({ ...mixed, stack: 'percent' }), [['warning', 'chart', 'chart-stack-below-zero', 'a chart with a value below zero is not stacked to 100%; "stack" is ignored']]);
   assert.deepEqual(told({ ...mixed, stack: 'sum' }), []);
+  const unequal = { type: 'column', categories: ['2023', '2024', '2025'], format: 'percent', series: [{ name: 'Web', values: [30, 40, 50] }, { name: 'App', values: [50, 20, 10] }], stack: 'percent' };
+  assert.deepEqual(told(unequal), [['warning', 'chart', 'chart-stack-not-whole', 'the percentages of the chart do not add up to 100 in every category, so it is not stacked to 100%; "stack" is ignored']]);
+  assert.deepEqual(told({ ...unequal, series: [unequal.series[0], { name: 'App', values: [70, 60, 50] }] }), []);
   assert.deepEqual(told({ ...riders, stack: 'stacked' }), [['warning', 'chart', 'chart-stack-unknown', 'chart stack "stacked" is not known and is ignored; use "sum" or "percent"']]);
   assert.deepEqual(check({ ...riders, stack: true })[0]?.values, { stack: 'true' });
 
@@ -165,12 +217,14 @@ test('a stack a chart cannot be drawn with is told by a warning with a code, in 
   assert.equal(hebrew({ ...riders, type: 'line', stack: 'sum' }), 'רק תרשים עמודות או תרשים פסים יכול להיות מוערם, ולכן "stack" לא נלקח בחשבון');
   assert.equal(hebrew({ ...one, stack: 'sum' }), 'בתרשים יש סדרה אחת, ולכן אין מה לערום; "stack" לא נלקח בחשבון');
   assert.equal(hebrew({ ...mixed, stack: 'percent' }), 'תרשים שיש בו ערך שלילי אינו יכול להיות מוערם ל-100%, ולכן "stack" לא נלקח בחשבון');
+  assert.equal(hebrew(unequal), 'האחוזים בתרשים אינם מסתכמים ל-100 בכל קטגוריה, ולכן הוא אינו יכול להיות מוערם ל-100%; "stack" לא נלקח בחשבון');
   assert.equal(hebrew({ ...riders, stack: 'stacked' }), 'הערך ⁨"stacked"⁩ של "stack" בתרשים אינו מוכר ולא נלקח בחשבון; אפשר להשתמש ב-"sum" או ב-"percent"');
 
   // The deck renders, and the chart is drawn side by side.
   const chartOf = (chart: unknown) => strFromU8(unzipSync(renderDeck(template, deckOf(slide(chart))).pptx)['ppt/charts/chart1.xml'] as Uint8Array);
   assert.ok(chartOf({ ...riders, type: 'line', stack: 'sum' }).includes('<c:lineChart><c:grouping val="standard"/>'));
   assert.ok(chartOf({ ...mixed, stack: 'percent' }).includes('<c:grouping val="clustered"/>'));
+  assert.ok(chartOf(unequal).includes('<c:grouping val="clustered"/>') && chartOf(unequal).includes('<c:dLblPos val="outEnd"/>'));
   assert.ok(chartOf({ ...riders, stack: 'stacked' }).includes('<c:grouping val="clustered"/>'));
   // Rendered, a stacked chart knows its frame: the part too short for its number has none.
   const drawn = chartOf({ ...riders, stack: 'sum' });
@@ -269,7 +323,11 @@ test('the writer is asked for a stack, with "none" for a chart side by side, and
   assert.ok(schema.required.includes('stack'));
   assert.deepEqual(sum.chart, { ...riders, stack: 'sum' });
   assert.deepEqual(sum.warnings, []);
-  assert.deepEqual((await written({ ...asked, format: 'percent', stack: 'percent' })).chart, { ...riders, format: 'percent', stack: 'percent' });
+  // Percentages are stacked to 100% where they make a whole, and left side by side where they do not.
+  const split = { type: 'column', categories: ['2023', '2024'], series: [{ name: 'Web', values: [60, 45] }, { name: 'App', values: [40, 55] }] };
+  assert.deepEqual((await written({ ...split, format: 'percent', stack: 'percent' })).chart, { ...split, format: 'percent', stack: 'percent' });
+  const apart = await written({ ...split, series: [split.series[0], { name: 'App', values: [20, 30] }], format: 'percent', stack: 'percent' });
+  assert.deepEqual([apart.chart.stack, apart.chart.format, apart.warnings.filter((issue) => issue.code?.startsWith('chart-stack'))], [undefined, 'percent', []]);
   // "none", and anything that names no stack, is a chart without the field.
   assert.deepEqual((await written({ ...asked, format: 'number', stack: 'none' })).chart, riders);
   assert.deepEqual((await written({ ...asked, format: 'number' })).chart, riders);

@@ -248,15 +248,20 @@ they are parts of one whole:
 - The number of a part stands in its middle, in white or black where the chart's own text colour does not read
   on the part's colour. It is the value the deck gave, at 100% too: give shares with `"format": "percent"` to
   have the parts read 52%. A part too short for its number has none, and a small chart shows none, as any
-  small chart. No totals are written over the bars: the value axis says them.
+  small chart. A chart whose columns are narrower than its widest number, or whose horizontal bars are
+  thinner than its text is high, shows none either. No totals are written over the bars: the value axis says
+  them.
+- Values that are percentages (`"format": "percent"`) are stacked to 100% only where they add up to 100 in
+  every category, give or take the half point each may have been rounded by: 33, 33 and 33 do. Stacked
+  otherwise, a part that says 50% would fill some other share of its bar.
 - A value that is not known (`null`) has no part and no number, as in any chart. At 100% its bar is divided
   among the values that are known.
 - A chart that reads right to left starts its bars at the right, as any chart there. Its legend stands upright
   at the left; for stacked columns PowerPoint lists it from the top part down, as the parts stand.
 - A chart that cannot be drawn so is drawn as it is without `stack`, and `validateDeck` says why in a warning:
   a `line` or a `pie` (`chart-stack-kind`), a chart of one series (`chart-stack-one-series`), `"percent"` with
-  a value under nothing (`chart-stack-below-zero`), a value other than the two (`chart-stack-unknown`). None of
-  them stops a deck.
+  a value under nothing (`chart-stack-below-zero`) or with percentages that do not add up to 100
+  (`chart-stack-not-whole`), a value other than the two (`chart-stack-unknown`). None of them stops a deck.
 
 A value that is not known is `null`: the chart leaves a gap there (no bar, no point on a line, an empty cell in
 Edit Data), where a 0 would tell the reader it was nothing. A chart needs at least one value that is known. Before

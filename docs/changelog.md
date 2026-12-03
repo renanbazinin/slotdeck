@@ -16,12 +16,21 @@ before: no stored manifest and no stored deck changes, and a deck renders as it 
   stacks the values, so that each bar is as long as its total and its parts show what the total is made of.
   `percent` stacks each bar to 100%, so that the bars show how each total divides.
   - The number of a part stands in its middle, in white or black where the chart's own text colour does not
-    read on the part's colour. A part too short for its number has none. No totals are written over the bars:
-    the value axis says them.
+    read on the part's colour, or where the chart states none. A part too short for its number has none. No
+    totals are written over the bars: the value axis says them.
+  - A chart has numbers on its bars only where every bar is thick enough for them: a column as wide as the
+    widest number of the chart, a horizontal bar as thick as its text is high. Eight columns of numbers in the
+    millions have none. A number wider than its column would lose its ends, white on the page.
   - At 100% the value axis reads 0% to 100%, and the numbers on the parts are still the values the deck gave,
     as PowerPoint writes them. The data in the file is the deck's own, so Edit Data shows the same numbers,
     and the slide states no number the deck did not. A deck that gives shares with `"format": "percent"` has
     parts that read 52%.
+  - Values that are percentages (`"format": "percent"`) are stacked to 100% only where they add up to 100 in
+    every category, give or take the half point each may have been rounded by. Where they do not, the stack
+    is refused and the chart is drawn side by side, with a warning: stacked to 100%, a part that says 50%
+    would fill some other share of its bar. It is not drawn as `sum` in its place, since percentages that
+    make no whole are not known to be parts of one total. Amounts (`"format": "number"`) are stacked to 100%
+    whatever they add up to.
   - A value under nothing is stacked under the axis with `sum`, as PowerPoint stacks it. A value that is not
     known (`null`) has no part and no number.
   - A chart that reads right to left starts its bars at the right, with its legend upright at the left, where
@@ -34,10 +43,11 @@ before: no stored manifest and no stored deck changes, and a deck renders as it 
     Hebrew that reads right to left.
 
   See "Chart slot" in [deck-format.md](deck-format.md).
-- **Four warnings, each with a code, for a `stack` that is not drawn.** The chart is then drawn as it is
+- **Five warnings, each with a code, for a `stack` that is not drawn.** The chart is then drawn as it is
   without the field, and the deck is made: `chart-stack-kind` for a line or a pie, `chart-stack-one-series`
-  for a chart of one series, `chart-stack-below-zero` for `percent` with a value under nothing, and
-  `chart-stack-unknown` for a value other than the two. `formatIssue` says them in Hebrew.
+  for a chart of one series, `chart-stack-below-zero` for `percent` with a value under nothing,
+  `chart-stack-not-whole` for `percent` with percentages that do not add up to 100, and `chart-stack-unknown`
+  for a value other than the two. `formatIssue` says them in Hebrew.
 - **The planner asks for it.** A chart that may hold two series or more is asked of the writer with one more
   choice, `stack`: `none` for series that are compared with each other, `sum` for parts of one total, `percent`
   for how each total divides. It is asked of every such chart, with `none` for a chart side by side, because a
@@ -60,9 +70,12 @@ before: no stored manifest and no stored deck changes, and a deck renders as it 
 ### Known
 
 - No totals are written over a stack. PowerPoint has no such label of its own.
-- A chart on one of the template's own layouts leaves the number out of a part by the size of its frame and
-  about where PowerPoint ends its axis, which the software does not set there: a number may be left out of a
-  part that would just have held it, or kept on one a little too short.
+- On one of the template's own chart layouts PowerPoint lays the plot out and ends the axis, so the software
+  guesses both from the frame to decide which numbers to write, and guesses low: a chart may be left without
+  numbers that its columns would just have held, and a part without a number it would just have held.
+- Numbers on such a layout are written as they are given ("1880000"), as before 0.12.0; on a slide the
+  software lays out they are written with thousands apart, or in millions.
+
 ## 0.11.1
 
 What a second review of 0.10.2 and 0.11.0 left open. `prepareManifest` no longer keeps in memory every

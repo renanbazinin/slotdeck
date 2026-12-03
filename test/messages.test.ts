@@ -59,6 +59,7 @@ const SAMPLES: { [C in IssueCode]: IssueValues[C] } = {
   'chart-stack-kind': {},
   'chart-stack-one-series': {},
   'chart-stack-below-zero': {},
+  'chart-stack-not-whole': {},
   'chart-values-unstated': { numbers: '-5, 12.5, 89', count: 3 },
   'text-details-unstated': { details: 'adopt@example.org, 24/7', count: 2 },
   'word-wider-than-line': { word: 'https://www.example.org/very/long/address', chars: 41 },

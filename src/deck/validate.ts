@@ -485,7 +485,7 @@ export function checkDeck(manifest: TemplateManifest, deck: DeckSpec, options: V
         const stack = (slide.slots[source] as { stack?: unknown } | null | undefined)?.stack;
         const refused = stackRefusal(action.chart);
         if (stack !== undefined && stack !== null && stack !== 'sum' && stack !== 'percent') warn(said('chart-stack-unknown', { stack: String(JSON.stringify(stack)) }));
-        else if (refused) warn(said(refused === 'one-series' ? 'chart-stack-one-series' : refused === 'below-zero' ? 'chart-stack-below-zero' : 'chart-stack-kind', {}));
+        else if (refused) warn(said(refused === 'one-series' ? 'chart-stack-one-series' : refused === 'below-zero' ? 'chart-stack-below-zero' : refused === 'not-whole' ? 'chart-stack-not-whole' : 'chart-stack-kind', {}));
       }
       if (action.type === 'image' && assets && !assets.has(action.image.asset)) {
         issues.push({ severity: 'error', slide: number, slot: source, message: `asset "${action.image.asset}" was not provided` });

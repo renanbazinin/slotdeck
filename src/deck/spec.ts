@@ -227,31 +227,52 @@ export interface ChartValue {
    * Sets the series of a `column` or `bar` chart on each other, where they are parts of one whole:
    * `sum` stacks their values, so that each bar is as long as its total; `percent` stacks them to
    * 100%, so that each bar shows how its total divides. Left out, the series stand side by side.
-   * For a chart of two series or more: a line, a pie, a chart of one series and, for `percent`, a
-   * chart with a value under nothing are drawn as without it, and the deck's check says so (see
-   * {@link stackOf}). From 0.12.0.
+   * For a chart of two series or more: a line, a pie and a chart of one series are drawn as
+   * without it, and so is a stack to 100% of a chart with a value under nothing, or of percentages
+   * that do not add up to 100. The deck's check says so (see {@link stackOf}). From 0.12.0.
    */
   stack?: 'sum' | 'percent';
 }
 
-/** Why a chart that asks for a stack is drawn without one: its type, its one series, or a value under nothing in a stack to 100%. */
-export type StackRefusal = 'line' | 'pie' | 'one-series' | 'below-zero';
+/** Why a chart that asks for a stack is drawn without one: its type, its one series, or, in a stack to 100%, a value under nothing or percentages that make no whole. */
+export type StackRefusal = 'line' | 'pie' | 'one-series' | 'below-zero' | 'not-whole';
+
+/** What of a chart says whether it can be stacked. */
+type Stackable = Pick<ChartValue, 'type' | 'series' | 'stack'> & Pick<Partial<ChartValue>, 'format'>;
+
+/**
+ * Whether the percentages of every category make a whole: they add up to 100, give or take the
+ * half point each may have been rounded by (33, 33 and 33 do). A category with no value that is
+ * known says nothing.
+ */
+function addUpToWhole(series: ChartValue['series']): boolean {
+  const valuesOf = (entry: ChartValue['series'][number]) => (Array.isArray(entry?.values) ? entry.values : []);
+  const categories = series.reduce((most, entry) => Math.max(most, valuesOf(entry).length), 0);
+  for (let at = 0; at < categories; at++) {
+    const known = series.map((entry) => valuesOf(entry)[at]).filter((value): value is number => typeof value === 'number');
+    if (known.length > 0 && Math.abs(known.reduce((sum, value) => sum + value, 0) - 100) > 0.5 * known.length + 1e-9) return false;
+  }
+  return true;
+}
 
 /**
  * Why a chart cannot be drawn with the stack it asks for; `undefined` for a chart that can, and
  * for one that asks for none. Columns and bars stack, a line and a pie do not; one series has
- * nothing to stand on; a share of a whole is never under nothing.
+ * nothing to stand on; a share of a whole is never under nothing. Values that are percentages
+ * (`format: 'percent'`) are stacked to 100% only where they add up to 100 in every category:
+ * stacked otherwise, a part that says 50% would fill some other share of its bar.
  */
-export function stackRefusal(chart: Pick<ChartValue, 'type' | 'series' | 'stack'>): StackRefusal | undefined {
+export function stackRefusal(chart: Stackable): StackRefusal | undefined {
   if (chart.stack !== 'sum' && chart.stack !== 'percent') return undefined;
   if (chart.type === 'line' || chart.type === 'pie') return chart.type;
   if (chart.series.length < 2) return 'one-series';
-  if (chart.stack === 'percent' && knownValues(chart).some((value) => value < 0)) return 'below-zero';
+  if (chart.stack === 'percent' && chart.series.some((entry) => Array.isArray(entry?.values) && entry.values.some((value) => typeof value === 'number' && value < 0))) return 'below-zero';
+  if (chart.stack === 'percent' && chart.format === 'percent' && !addUpToWhole(chart.series)) return 'not-whole';
   return undefined;
 }
 
 /** The stack a chart is drawn with: what it asks for, where it can be drawn so (see {@link stackRefusal}). */
-export function stackOf(chart: Pick<ChartValue, 'type' | 'series' | 'stack'>): 'sum' | 'percent' | undefined {
+export function stackOf(chart: Stackable): 'sum' | 'percent' | undefined {
   return (chart.stack === 'sum' || chart.stack === 'percent') && stackRefusal(chart) === undefined ? chart.stack : undefined;
 }
 

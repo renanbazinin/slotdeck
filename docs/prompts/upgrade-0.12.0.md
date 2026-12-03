@@ -4,7 +4,7 @@ This is a prompt for a coding agent working in an app built on slotdeck 0.11.1 o
 stacked charts: a column or bar chart whose series stand on each other, as amounts or to 100%. The planner
 picks one where the numbers are parts of a whole, and a person can ask for one in the chat. It is on with the
 upgrade: no manifest changes and nothing is switched on in a studio. What is left for the app is to carry a
-chart's new field from the planner to the renderer, and to show four new warnings.
+chart's new field from the planner to the renderer, and to show five new warnings.
 
 Paste everything below the line to the agent. Server logic only, for slotdeck 0.12.0 or later.
 
@@ -18,7 +18,7 @@ Change nothing else in how the app plans, stores or renders, and add no screen.
 1. Upgrade to slotdeck 0.12.0 or later. No stored manifest and no stored deck is changed by the upgrade, and a
    stored deck renders the file it rendered before.
 2. Let a chart's `stack` through wherever the app's own code copies, checks or stores a chart.
-3. Show the four new warnings as the app shows any warning.
+3. Show the five new warnings as the app shows any warning.
 4. Prove it with the tests below.
 
 The references are "0.12.0" at the top of `node_modules/slotdeck/docs/changelog.md` and "Chart slot" in
@@ -63,9 +63,10 @@ of the lines replaces the copy with `tools.instructions`.
 
 **4. Warnings.** A `stack` that cannot be drawn is told by a warning, the chart is drawn without it, and the
 deck is made. The codes are `chart-stack-kind` (a line or a pie), `chart-stack-one-series`,
-`chart-stack-below-zero` (`percent` with a value under nothing) and `chart-stack-unknown` (a value other than
-the two). An app that shows warnings with `formatIssue` shows them, in Hebrew too, with no change. An app with
-a table of its own by code adds the four, or falls back to `formatIssue` for a code its table does not have.
+`chart-stack-below-zero` (`percent` with a value under nothing), `chart-stack-not-whole` (`percent` with
+percentages that do not add up to 100) and `chart-stack-unknown` (a value other than the two). An app that
+shows warnings with `formatIssue` shows them, in Hebrew too, with no change. An app with a table of its own by
+code adds the five, or falls back to `formatIssue` for a code its table does not have.
 
 **5. An editor of a chart's data, where the app has one,** may offer the choice for a column or bar chart of
 two series or more: side by side, stacked, stacked to 100%. That is optional; without it a person asks for it

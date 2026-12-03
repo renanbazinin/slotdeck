@@ -123,8 +123,9 @@ export function toSlide(pattern: UsablePattern, content: unknown, context: Catal
       });
       if (categories.length === 0 || series.length === 0) continue;
       // A stack is kept where the chart can be drawn with it. Asked of a line, or of one series, it is left out: the chart is drawn side by side either way, and no warning is sent back for it.
-      const stack = (chart.stack === 'sum' || chart.stack === 'percent') && stackRefusal({ type, series, stack: chart.stack }) === undefined ? chart.stack : undefined;
-      slots[planned.slot.name] = { type, categories, series, ...(chart.format === 'percent' ? { format: 'percent' as const } : {}), ...(stack ? { stack } : {}) };
+      const format = chart.format === 'percent' ? { format: 'percent' as const } : {};
+      const stack = (chart.stack === 'sum' || chart.stack === 'percent') && stackRefusal({ type, series, stack: chart.stack, ...format }) === undefined ? chart.stack : undefined;
+      slots[planned.slot.name] = { type, categories, series, ...format, ...(stack ? { stack } : {}) };
     } else if (planned.mode === 'photo') {
       if (typeof value !== 'object') continue;
       const photo = value as { prompt?: unknown; alt?: unknown; asset?: unknown };
