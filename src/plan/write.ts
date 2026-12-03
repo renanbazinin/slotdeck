@@ -1,6 +1,6 @@
 // The part of planning that planDeck and planEdit share: asking the model for the content of
 // a set of slides, turning its answer into slide specs, and sending drafts back for repair.
-import { MOST_TABLE_ROWS, onceEach, renumbered } from '../deck/continue.ts';
+import { MOST_TABLE_ROWS, toldBack } from '../deck/continue.ts';
 import type { ContinuedDeck } from '../deck/continue.ts';
 import { validateDeck } from '../deck/validate.ts';
 import type { Issue, LayoutMode, ValidateOptions } from '../deck/validate.ts';
@@ -311,7 +311,7 @@ function asMade(deck: DeckSpec, continued: WriteArgs['continued']): { deck: Deck
   const back = (slide: number) => made.from[slide - 1] ?? slide;
   // A table longer than a writer is asked for goes back to be written shorter.
   const over = [...made.tables].filter(([, table]) => table.rows > MOST_TABLE_ROWS).map(([slide, table]): Issue => ({ severity: 'warning', slide, slot: table.slot, ...said('table-over-rows', { rows: table.rows, most: MOST_TABLE_ROWS }) }));
-  return { deck: made.deck, told: (issues) => onceEach(issues.map((issue) => renumbered(issue, back))), over };
+  return { deck: made.deck, told: (issues) => toldBack(issues, back), over };
 }
 
 /**

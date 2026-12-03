@@ -1,5 +1,5 @@
 import { parseHex } from '../color/space.ts';
-import { continuedDeck, renumbered, withLongTables } from '../deck/continue.ts';
+import { continuedDeck, toldBack, toldOn, withLongTables } from '../deck/continue.ts';
 import { unstatedChartValues, unstatedDetails } from '../deck/numbers.ts';
 import { DeckValidationError } from '../deck/validate.ts';
 import type { Issue, LayoutMode } from '../deck/validate.ts';
@@ -2069,12 +2069,15 @@ export async function writeDeck(loaded: Template, plan: DeckPlan, options: PlanO
   const issues = draft.issues.filter((issue) => !sent.has(issue));
   const shortWritten = writtenUnder(draft.deck, told).map((under) => writtenShort(under, language));
   const keptLeft = doc ? keptWarnings(doc, kept, draft.deck) : [];
-  const warnings = [...issues, ...unstatedChartValues(template.manifest, draft.deck), ...unstatedDetails(draft.deck), ...short, ...keptLeft, ...shortWritten];
-  if (options.continueTables !== true) return { deck: draft.deck, warnings, outline: plan.slides };
-  // Its long tables go on over the slides after them, and what is said of a slide is said of the first of them.
-  const made = continuedDeck(loaded, draft.deck);
+  // Where long tables go on over the slides after them, details are found on the slides as made.
+  const made = options.continueTables === true ? continuedDeck(loaded, draft.deck) : undefined;
+  const details = made ? toldBack(unstatedDetails(made.deck), (slide) => made.from[slide - 1] ?? slide) : unstatedDetails(draft.deck);
+  const warnings = [...issues, ...unstatedChartValues(template.manifest, draft.deck), ...details, ...short, ...keptLeft, ...shortWritten];
+  if (!made) return { deck: draft.deck, warnings, outline: plan.slides };
+  // What was found on a slide of the deck as made is said of that slide, and what else is said of a
+  // slide is said of the first slide it became.
   const first = (slide: number) => made.first[slide - 1] ?? slide;
-  return { deck: made.deck, warnings: [...warnings.map((issue) => renumbered(issue, first)), ...made.told], outline: plan.slides };
+  return { deck: made.deck, warnings: [...toldOn(warnings, first), ...made.told], outline: plan.slides };
 }
 
 /** Brief to deck spec in one go: {@link planOutline}, then {@link writeDeck}. */

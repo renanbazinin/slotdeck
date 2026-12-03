@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { MOST_TABLE_ROWS, continueTables, loadTemplate, memoryStore, planDeck, planEdit, presentationTools, renderDeck, validateDeck } from '../src/index.ts';
-import type { DeckSpec, JsonRequest, LlmProvider, SlideSpec, TableValue, TemplateManifest } from '../src/index.ts';
+import type { DeckSpec, JsonRequest, LlmProvider, PatternDef, SlideSpec, TableValue, TemplateManifest } from '../src/index.ts';
+import { withLongTables } from '../src/deck/continue.ts';
 import { buildFixturePptx, tableManifest } from './fixture.ts';
 
 const root = join(import.meta.dirname, '..');
@@ -136,6 +137,76 @@ test('with continueTables the planner asks for every row and code sets the long 
     ],
   );
   assert.equal(warnings[1]?.message, "the table's 8 rows go on over 3 slides, this one and the next 2, with its header on each");
+});
+
+test('with continueTables what the check finds on a later slide of a table is said of that slide', async () => {
+  const breeds = rows(8, 2);
+  breeds[6] = ['A breed name far too long for its cell', '7'];
+  breeds[7] = ['Station 8', 'TBD'];
+  const { llm } = scripted({ title: 'Dogs', slides: [{ pattern: 'table', purpose: 'Compare breeds' }] }, { s1: { title: 'Breeds', table: { header: ['Breed', 'Size'], rows: breeds } } });
+  const { deck, warnings } = await planDeck(fixture, { prompt: 'Compare dog breeds', language: 'en', imageDensity: 'none' }, { llm, continueTables: true, maxRepairs: 0 });
+  // Rows 7 and 8 are on the third slide of 3, 3 and 2.
+  assert.deepEqual(
+    warnings.map((issue) => [issue.slide, issue.slot, issue.code]),
+    [
+      [3, 'table', 'table-cell-long'],
+      [3, 'table', 'text-stand-in'],
+      [1, 'table', 'table-continued'],
+    ],
+  );
+  assert.deepEqual(
+    validateDeck(fixture, deck).map((issue) => [issue.slide, issue.slot, issue.code]),
+    [[3, 'table', 'table-cell-long']],
+  );
+});
+
+test('only a layout of one table is written with more rows: a slide of two tables keeps its own', () => {
+  const one = fixture.manifest.patterns.find((pattern) => pattern.id === 'table');
+  assert.ok(one);
+  const table = one.slots.find((slot) => slot.kind === 'table');
+  assert.ok(table);
+  const two: PatternDef = { ...one, id: 'two-tables', slots: [...one.slots, { ...table, name: 'second' }] };
+  // A table in a row of items is drawn again for a second item.
+  const row: PatternDef = { ...one, id: 'table-row', slots: one.slots.map((slot) => (slot === table ? { ...table, name: 't1' } : slot)), repeat: { item: 'table', slots: ['t{n}'], shapes: [[table.shapeId]], min: 1, max: 2 } };
+  const longer = withLongTables({ ...fixture, manifest: { ...fixture.manifest, patterns: [one, two, row] } });
+  assert.deepEqual(
+    longer.manifest.patterns.map((pattern) => pattern.slots.flatMap((slot) => (slot.kind === 'table' ? [slot.maxRows] : []))),
+    [[MOST_TABLE_ROWS], [3, 3], [3]],
+  );
+});
+
+test('with continueTables a slide from a document whose table goes on already is written from the rows it has', async () => {
+  const names = ['Harbor', 'Old Town', 'Mill Road', 'Station Square', 'Riverside', 'Market', 'Park Gate', 'University', 'Hospital', 'Airport Road'];
+  const table = { header: ['Station', 'Docks', 'Bikes'], rows: names.map((name, at) => [name, String(12 + at), String(5 + at)]) };
+  const document = ['Docks by station', '', ['Station\tDocks\tBikes', ...table.rows.map((row) => row.join('\t'))].join('\n'), '', 'The summary of it all is short.'].join('\n');
+  const stored = continueTables(
+    demo,
+    deckOf(
+      [
+        { pattern: 'table', slots: { title: 'Docks by station', table }, passages: [1] },
+        { pattern: 'text-only', slots: { title: 'Summary', body: 'The summary of it all is short.' }, passages: [2] },
+      ],
+      { document, documentLanguage: 'en' },
+    ),
+  );
+  assert.equal(stored.slides.length, 4);
+  const german = (slide: SlideSpec | undefined) => ({ header: ['Station', 'Docks', 'Räder'], rows: tableOf(slide).rows });
+  const answer = {
+    s1: { title: 'Docks je Station', table: german(stored.slides[0]) },
+    s2: { title: 'Docks je Station (Forts.)', table: german(stored.slides[1]) },
+    s3: { title: 'Docks je Station (Forts.)', table: german(stored.slides[2]) },
+    s4: { title: 'Zusammenfassung', body: 'Die Zusammenfassung ist kurz.' },
+  };
+  const plan = { summary: 'Translated.', language: 'de', title: '', slides: stored.slides.map((slide, at) => ({ from: at + 1, pattern: slide.pattern, change: 'Translate into German', images: false })) };
+  const { llm, requests } = scripted(plan, answer, answer);
+  const result = await planEdit(demo, stored, 'Translate the deck into German', { llm, continueTables: true, layout: 'adaptive' });
+  // Its text from the document has all ten rows, and the six after its four are on the slides after it: it is written from its own.
+  assert.ok(!(requests[1]?.prompt ?? '').includes('Text of s1 from the document'));
+  assert.ok((requests[1]?.prompt ?? '').includes('Text of s4 from the document'));
+  assert.deepEqual(
+    result.deck.slides.flatMap((slide) => (slide.pattern === 'table' ? tableOf(slide).rows.map((row) => row[0]) : [])),
+    names,
+  );
 });
 
 test('without continueTables nothing goes on, and a table over the most rows is written shorter', async () => {

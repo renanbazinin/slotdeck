@@ -181,26 +181,64 @@ export function renumbered(issue: Issue, to: (slide: number) => number): Issue {
   return next;
 }
 
-/** The issues once, where several slides of one table said the same. */
-export function onceEach(issues: Issue[]): Issue[] {
-  const seen = new Set<string>();
-  return issues.filter((issue) => {
-    const key = JSON.stringify([issue.severity, issue.slide, issue.slot, issue.message]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+/** For an issue told of the slide it came from ({@link toldBack}), the issues of the deck as made that it stands for. */
+const madeAs = new WeakMap<Issue, Issue[]>();
+
+/**
+ * What is said of a deck as it is made, said of the slides it came from (`back`) for its writer:
+ * once, where several slides of one table said the same.
+ */
+export function toldBack(issues: Issue[], back: (slide: number) => number): Issue[] {
+  const kept = new Map<string, Issue>();
+  for (const issue of issues) {
+    const mapped = renumbered(issue, back);
+    const key = JSON.stringify([mapped.severity, mapped.slide, mapped.slot, mapped.message]);
+    const there = kept.get(key);
+    if (there) madeAs.get(there)?.push(issue);
+    else {
+      kept.set(key, mapped);
+      madeAs.set(mapped, [issue]);
+    }
+  }
+  return [...kept.values()];
 }
 
-/** A template whose layouts' tables take at least {@link MOST_TABLE_ROWS} rows: what a planner tells its writer where tables go on. */
+/**
+ * The issues of a deck, said of the deck as it is made: one {@link toldBack} told is said of the
+ * slides it was found on, any other of the first slide its slide became (`first`).
+ */
+export function toldOn(issues: Issue[], first: (slide: number) => number): Issue[] {
+  return issues.flatMap((issue) => madeAs.get(issue) ?? [renumbered(issue, first)]);
+}
+
+/**
+ * Whether a slide of a deck (its number from 1) may be followed by a slide its table went on to, as
+ * {@link continuedDeck} makes one: the same layout, a table of as many columns, and no passages of
+ * a document of its own. It is known so also after its title or its header was changed.
+ */
+export function goesOnAlready(deck: DeckSpec, number: number): boolean {
+  const slide = deck.slides[number - 1];
+  const next = deck.slides[number];
+  if (typeof slide !== 'object' || slide === null || typeof next !== 'object' || next === null || slide.pattern !== next.pattern || (next.passages?.length ?? 0) > 0) return false;
+  const columns = (one: SlideSpec) => Object.values(one.slots ?? {}).find(isTableValue)?.header.length ?? 0;
+  return columns(slide) > 0 && columns(slide) === columns(next);
+}
+
+/**
+ * A template whose layouts' tables take at least {@link MOST_TABLE_ROWS} rows: what a planner tells
+ * its writer where tables go on. Only a layout of one table: a slide of two stays as it is.
+ */
 const longer = new WeakMap<Template, Template>();
 export function withLongTables(template: Template): Template {
   const known = longer.get(template);
   if (known && known.manifest.patterns === template.manifest.patterns) return known;
-  const raise = (pattern: PatternDef): PatternDef =>
-    pattern.slots.some((slot) => slot.kind === 'table' && !((slot.maxRows ?? 0) >= MOST_TABLE_ROWS))
-      ? { ...pattern, slots: pattern.slots.map((slot) => (slot.kind === 'table' && !((slot.maxRows ?? 0) >= MOST_TABLE_ROWS) ? { ...slot, maxRows: MOST_TABLE_ROWS } : slot)) }
-      : pattern;
+  const raise = (pattern: PatternDef): PatternDef => {
+    // Counted at its most items: a row of items whose table is drawn again holds two.
+    const tables = effectiveSlots(pattern, itemRange(pattern)?.max).filter((slot) => slot.kind === 'table');
+    const [table] = tables;
+    if (tables.length !== 1 || !table || table.kind !== 'table' || !((table.maxRows ?? 0) >= 1) || (table.maxRows ?? 0) >= MOST_TABLE_ROWS) return pattern;
+    return { ...pattern, slots: pattern.slots.map((slot) => (slot === table ? { ...table, maxRows: MOST_TABLE_ROWS } : slot)) };
+  };
   const made: Template = { ...template, manifest: { ...template.manifest, patterns: template.manifest.patterns.map(raise) } };
   longer.set(template, made);
   return made;

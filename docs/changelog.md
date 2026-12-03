@@ -18,7 +18,8 @@ planned without the option is planned as before.
     is the writer of a free slide whose one part is its table. A longer table goes back to be written shorter,
     told `the table has 45 rows; the slot fits 40`.
   - A draft is checked, and reviewed, as it will be made. A long table is not sent back for its rows, and what
-    is said of a later slide of the table (a title that "(cont.)" makes too long) is said of the table's slide.
+    is said of a later slide of the table (a title that "(cont.)" makes too long) is told the writer of the
+    table's slide. The warnings of the deck name the slide it is on.
   - How many rows a slide holds: a layout's slide, its table slot's `maxRows`; a free slide whose one part is
     its table, the rows such a slide reads well with (14 alone on the demo template). 0.13.0 told the writer of
     that free slide 14 rows and set the text of a longer table smaller, down to 6 pt.
@@ -28,10 +29,12 @@ planned without the option is planned as before.
     document stay on the first.
   - The slides are slides of the deck, on top of a number of slides that was asked for. A warning with the code
     `table-continued` says so on the table's first slide, and every other warning names the slide it is on now.
-  - A table from a document keeps every row. 0.13.0 wrote a table of 12 rows from a document into a slot of 3 as
-    3 rows, and said nothing.
+  - A table from a document keeps every row, up to 40. 0.13.0 wrote a table of 12 rows from a document into a
+    slot of 3 as 3 rows, and said nothing.
   - A change that makes a table long (`planEdit`) sets it over more slides. `rewritten` names every slide of it,
-    and `recolored` every slide of a table it names.
+    and `recolored` every slide of a table it names. A slide from a document whose table goes on over the slides
+    after it already is written again from the rows it has, not from its text in the document, which has the
+    rows of the slides after it too.
 - **`continueTables(template, deck)` and `MOST_TABLE_ROWS`**, for an app that builds its decks itself: the deck
   with its long tables set over more slides, as the planner sets them. Synchronous, no model. See "Long tables"
   in [deck-format.md](deck-format.md).
@@ -51,6 +54,8 @@ planned without the option is planned as before.
 
 - A slide with two tables, and a free slide with other parts beside its table, stay as they were: such a free
   slide sets a long table's text smaller, down to 6 pt.
+- A table from a document of more than 40 rows is written with its first 40, and the rest are left out without
+  a warning, as 0.13.0 left out the rows past its slot.
 - Each slide of a free slide's table is laid out by itself: the widths of its columns, which columns of numbers
   are set to the right, and the size of its text follow the rows on that slide, and may differ from the slide
   before. A layout's table keeps equal columns on every slide.

@@ -448,7 +448,8 @@ that paragraph. In a layout's list, an item set by code has the list's bullet in
 stays. Any other slide carrying passages is given
 its text and told to keep the text's words and order, shortened only where a limit makes it: a translation, a
 summary, a slide that is cut, a table on a slide with a table (which goes into the table, cut to the limits of
-its cells; from 0.14.0, with `continueTables`, with every row, the table going on over the slides after its own),
+its cells; from 0.14.0, with `continueTables`, with every row up to 40 (`MOST_TABLE_ROWS`), the table going on
+over the slides after its own),
 a layout of several running texts. On a slide with no table, a table of the document is part of
 the running text, a paragraph for each row with its cells joined by " | ", and the slide's room is counted for
 it. A slide in the deck's language that was not asked to be shorter, has no table that goes into a table and
