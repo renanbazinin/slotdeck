@@ -220,8 +220,20 @@ export interface ChartValue {
    * value that is not known: the chart leaves a gap there (no bar, no point, an empty cell in its
    * data), where 0 would tell the reader it was nothing. From 0.7.0; before, it was drawn as 0.
    */
-  series: Array<{ name: string; values: Array<number | null> }>;
-  /** `percent` shows values with a percent sign (45 is shown as 45%). */
+  series: Array<{
+    name: string;
+    values: Array<number | null>;
+    /**
+     * `line` draws this series of a `column` chart as a line over the columns of the others: a rate
+     * or a target over amounts, such as a margin in percent over revenue. Only in a column chart
+     * that keeps a series of columns; in any other chart it is ignored, and the deck's check says
+     * so. See {@link comboOf}. From 0.13.0.
+     */
+    as?: 'line';
+    /** How the values of a series drawn as a line are shown, where that is not as the chart's `format` says. From 0.13.0. */
+    format?: 'number' | 'percent';
+  }>;
+  /** `percent` shows values with a percent sign (45 is shown as 45%). In a chart of columns and lines, it is the columns' format. */
   format?: 'number' | 'percent';
   /**
    * Sets the series of a `column` or `bar` chart on each other, where they are parts of one whole:
@@ -229,7 +241,8 @@ export interface ChartValue {
    * 100%, so that each bar shows how its total divides. Left out, the series stand side by side.
    * For a chart of two series or more: a line, a pie and a chart of one series are drawn as
    * without it, and so is a stack to 100% of a chart with a value under nothing, or of percentages
-   * that do not add up to 100. The deck's check says so (see {@link stackOf}). From 0.12.0.
+   * that do not add up to 100. The deck's check says so (see {@link stackOf}). From 0.12.0. In a
+   * chart of columns and lines the columns alone are stacked, where they are two series or more.
    */
   stack?: 'sum' | 'percent';
 }
@@ -293,6 +306,57 @@ export function stackEnds(chart: Pick<ChartValue, 'categories' | 'series'>): Arr
     }
     return { up, down };
   });
+}
+
+/** A chart of columns with lines over them (see {@link comboOf}). */
+export interface Combo {
+  /** The places of the series that are drawn as lines, in order. */
+  lines: number[];
+  /** The lines have a value axis of their own, on the far side of the plot. */
+  ownAxis: boolean;
+  /** The format the lines are shown in on that axis: the first line's. */
+  format: 'number' | 'percent';
+}
+
+/** What of a chart says whether it is drawn as columns and lines. */
+type Combinable = Pick<ChartValue, 'type' | 'categories' | 'series' | 'stack'> & Pick<Partial<ChartValue>, 'format'>;
+
+/** The places of the series of a chart that are drawn as lines: none in a chart that is not a combo. */
+function linesOf(chart: Pick<ChartValue, 'type' | 'series'>): number[] {
+  if (chart.type !== 'column' || !Array.isArray(chart.series)) return [];
+  const lines = chart.series.flatMap((entry, at) => (entry?.as === 'line' ? [at] : []));
+  return lines.length < chart.series.length ? lines : [];
+}
+
+/** The columns of a chart alone: a combo without its lines (see {@link comboOf}), and any other chart as it is. A stack is asked of these. */
+export function columnsOf<T extends Pick<ChartValue, 'type' | 'series'>>(chart: T): T {
+  const lines = linesOf(chart);
+  return lines.length === 0 ? chart : { ...chart, series: chart.series.filter((_, at) => !lines.includes(at)) };
+}
+
+/**
+ * Whether a chart is drawn as columns with lines over them, and how: a `column` chart with a
+ * series `as: 'line'` and a series that is not. In any other chart `as` is ignored. The lines have
+ * a value axis of their own, on the far side, where they cannot be read on the columns' scale: a
+ * line shown in another format than the chart's, which the columns are shown in; columns stacked
+ * to 100%; or columns and lines whose largest values (a stack's by its end) are 4 times apart or
+ * more. Otherwise they share the columns' axis. `undefined` for a chart that is not a combo. From 0.13.0.
+ */
+export function comboOf(chart: Combinable): Combo | undefined {
+  const lines = linesOf(chart);
+  if (lines.length === 0) return undefined;
+  const own = chart.format === 'percent' ? 'percent' : 'number';
+  const formatOf = (at: number) => {
+    const format = chart.series[at]?.format;
+    return format === 'number' || format === 'percent' ? format : own;
+  };
+  const columns = columnsOf(chart);
+  const stack = stackOf(columns);
+  const largest = (values: number[]) => values.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+  const ofColumns = largest(stack ? stackEnds(columns).flatMap((each) => [each.up, each.down]) : knownValues(columns));
+  const ofLines = largest(knownValues({ series: chart.series.filter((_, at) => lines.includes(at)) }));
+  const apart = Math.max(ofColumns, ofLines) > 0 && Math.max(ofColumns, ofLines) >= 4 * Math.min(ofColumns, ofLines);
+  return { lines, ownAxis: lines.some((at) => formatOf(at) !== own) || stack === 'percent' || apart, format: formatOf(lines[0] as number) };
 }
 
 /**

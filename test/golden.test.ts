@@ -261,3 +261,20 @@ for (const [name, deck] of Object.entries(timelineDecks)) {
     assert.deepEqual({ parts: partsHash(file), warnings: warnings.length }, { parts: timelineHashes[name], warnings: 0 }, `"${name}" is not what 0.13.0 rendered`);
   });
 }
+
+// Decks with charts of columns and lines, as 0.13.0 drew them (test/fixtures/combo-0.13.0.json): a
+// line in percent over amounts on its own axis, a line in the columns' unit on theirs, and a line
+// over stacked columns, on a layout of the template and on slides the software lays out, reading
+// left to right and right to left. A deck stored then renders the same after an upgrade.
+const comboDecks = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'combo-0.13.0.json'), 'utf8')) as Record<string, DeckSpec>;
+const comboHashes: Record<string, string> = {
+  'combo ltr': 'f4c007caadfa9718',
+  'combo rtl': 'a89e25af5c84d6e5',
+};
+
+for (const [name, deck] of Object.entries(comboDecks)) {
+  test(`renders as 0.13.0 did: ${name}`, () => {
+    const { pptx: file, warnings } = renderDeck(demo(), deck, { layout: 'adaptive' });
+    assert.deepEqual({ parts: partsHash(file), warnings: warnings.length }, { parts: comboHashes[name], warnings: 0 }, `"${name}" is not what 0.13.0 rendered`);
+  });
+}

@@ -184,7 +184,12 @@ type ChartType = 'column' | 'bar' | 'line' | 'pie';
 interface ChartValue {
   type: ChartType;
   categories: string[];
-  series: Array<{ name: string; values: Array<number | null> }>; // null: a value that is not known, drawn as a gap
+  series: Array<{
+    name: string;
+    values: Array<number | null>; // null: a value that is not known, drawn as a gap
+    as?: 'line';                  // from 0.13.0: in a column chart, drawn as a line over the columns of the others
+    format?: 'number' | 'percent'; // from 0.13.0: of a line, where it is not the chart's
+  }>;
   format?: 'number' | 'percent';
   stack?: 'sum' | 'percent';     // from 0.12.0: a column or bar chart of two series or more, stacked, or stacked to 100%
 }
@@ -282,6 +287,7 @@ in JSON.
 | `chart-stack-one-series` | | From 0.12.0: a `stack` on a chart of one series. |
 | `chart-stack-below-zero` | | From 0.12.0: `stack: 'percent'` on a chart with a value under nothing. The chart is drawn side by side. |
 | `chart-stack-not-whole` | | From 0.12.0: `stack: 'percent'` on a chart whose values are percentages (`format: 'percent'`) that do not add up to 100 in every category. The chart is drawn side by side. |
+| `chart-line-ignored` | `as` | From 0.13.0: a series `as` that is not drawn: `"line"` in a chart that is not a `column` chart, or in one whose every series is a line, or a value other than `"line"` and `"column"`. The chart is drawn as without it. |
 | `chart-values-unstated` | `numbers`, `count` | Chart values the brief does not state (planner only). |
 | `text-details-unstated` | `details`, `count` | From 0.7.0: email or web addresses, phone numbers, "24/7" or percentages in a slide's text that the brief, the document and the deck's fields do not give (planner only). |
 | `word-wider-than-line` | `word`, `chars` | From 0.7.0, without fonts: a word no line of its box holds (an address, a long number), which PowerPoint breaks inside it. |

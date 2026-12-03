@@ -367,9 +367,16 @@ and counts as crowded.
   its width from the columns. They are written by the parts' own values, as side by side. A small stacked
   chart keeps its value axis, which says its totals, and shows no numbers. Stacked charts are like charts only
   among charts with the same stack, and charts stacked to 100% share no scale.
+- **A chart of columns and lines** (`as: 'line'` on a series, from 0.13.0) is a chart of its own: it shares no
+  scale with like charts beside it and takes no legend of the slide, and it shows no numbers, small or full, so
+  a small one keeps its value axis. Its value axis reaches its lines where they share it. Where they have an
+  axis of their own, its plot keeps room for that axis's labels at the far side, on the left of a chart that
+  reads right to left, and the axis has as many steps as the columns' axis, each a round amount, so that its
+  labels stand on the columns' gridlines.
 - **Numbers at the bars in place of a value axis is decided once for the slide.** Every small bar and column
-  chart has its numbers at the bars where each of them has room for them and no small line chart or stacked
-  chart stands among them (a line carries no numbers, and a small stack keeps its axis), and none has them
+  chart has its numbers at the bars where each of them has room for them and no small line chart, stacked
+  chart or chart of columns and lines stands among them (a line carries no numbers, and a small stack keeps its
+  axis), and none has them
   otherwise: one slide never shows small charts with
   numbers and no axis beside small charts with an axis and no numbers. A small chart gives the axis up for its
   numbers; one with a value under nothing keeps its axis. A full chart always keeps its axis, so numbers are an
@@ -396,7 +403,7 @@ and counts as crowded.
   instead of an axis, and in a bare chart, a bar chart ends at the largest value itself: the longest bar of the
   group uses the whole of its plot. A group also shares the way its numbers are written.
 - **One legend for a slide of like charts.** When every block of a slide besides its notes is a chart, none of
-  them a pie, and all show the same two or more series, the slide says once what the colours stand for: a key
+  them a pie or a chart of columns and lines, and all show the same two or more series, the slide says once what the colours stand for: a key
   and a name for each series on a strip at the top of the room, from the edge reading starts at, and no legend
   in any chart. Every plot has the room its own legend took. Among other blocks, or where the series differ,
   each chart keeps its legend.

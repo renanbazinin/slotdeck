@@ -676,7 +676,9 @@ test('a free slide of many parts is written by a call of its own, as arrays of l
   assert.deepEqual(Object.keys(charts.items?.properties ?? {}), ['block', 'caption', 'categories', 'format', 'series', 'stack', 'type']);
   assert.deepEqual(charts.items?.required, ['block', 'caption', 'categories', 'format', 'series', 'stack', 'type']);
   assert.deepEqual(charts.items?.properties.block, { type: 'integer', description: 'The number of the part this item is, counting every part of the slide from 1.' });
-  assert.deepEqual(Object.keys(charts.items?.properties.series?.items?.properties ?? {}), ['name', 'values']);
+  // From 0.13.0 a series may be drawn as a line over columns, in a format of its own: neither is required.
+  assert.deepEqual(Object.keys(charts.items?.properties.series?.items?.properties ?? {}), ['name', 'values', 'as', 'format']);
+  assert.deepEqual(charts.items?.properties.series?.items?.required, ['name', 'values']);
   assert.match(charts.items?.properties.caption?.description ?? '', /^What it shows, in a few words\. Give one to every chart of the slide, or to none\. at most \d+ characters\. "" for none$/);
   const note = schema.properties.r02 as Schema;
   assert.equal(note.description, 'Exactly 1 note: part 13.');

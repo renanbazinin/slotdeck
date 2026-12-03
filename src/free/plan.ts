@@ -7,12 +7,12 @@
 import { contrast, mix, readable } from '../color/space.ts';
 import { FREE_PATTERN, freeTone } from '../deck/spec.ts';
 import type { FreeArrange, FreeBlockKind, SlideSpec, SlotValue } from '../deck/spec.ts';
-import { isChartValue, isTableValue, isTextValue, knownValues, plainText, stackEnds, stackOf, toParagraphs } from '../deck/spec.ts';
+import { columnsOf, comboOf, isChartValue, isTableValue, isTextValue, knownValues, plainText, stackEnds, stackOf, toParagraphs } from '../deck/spec.ts';
 import type { ChartValue } from '../deck/spec.ts';
 import { headingPlaces, headingsOver } from '../deck/headings.ts';
 import type { HeadingOver } from '../deck/headings.ts';
 import { SET_SHARE, wordWide } from '../text/wide.ts';
-import { NAME_WIDE, gapBetweenBars, numberLook, plotMargins, roundSpan, seriesColor, shownAs } from '../render/chart.ts';
+import { NAME_WIDE, gapBetweenBars, numberLook, plotMargins, roundAxis, roundSpan, seriesColor, shownAs } from '../render/chart.ts';
 import { headingRoom, runInChars, runsIn } from '../render/text.ts';
 import { tableTextSize } from '../render/table.ts';
 import type { ChartDrawn, ChartSlotDef, Direction, ImageSlotDef, PatternDef, SlideBox, SlotDef, TableSlotDef, TextSlotDef } from '../template/manifest.ts';
@@ -872,7 +872,8 @@ function sharedLegend(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'slots'>, 
   const shown = charts.filter((chart): chart is ChartValue => chart !== undefined);
   const names = shown[0]?.series.map((series) => series.name.trim()) ?? [];
   if (shown.length < 2 || names.length < 2 || names.some((name) => name === '')) return undefined;
-  if (shown.some((chart) => chart.type === 'pie' || chart.series.length !== names.length || chart.series.some((series, at) => series.name.trim() !== names[at]))) return undefined;
+  // A chart of columns and lines keeps its own legend, which says which series is the line.
+  if (shown.some((chart) => chart.type === 'pie' || comboOf(chart) || chart.series.length !== names.length || chart.series.some((series, at) => series.name.trim() !== names[at]))) return undefined;
   const slots = plan.pattern.slots.filter((slot): slot is ChartSlotDef => slot.kind === 'chart');
   if (slots.some((slot) => slot.detail === 'spark')) return undefined;
   const k = kit.slideWidth / 12700 / 960;
@@ -1355,15 +1356,21 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       size = Math.max(context.atLeast?.get(freeSlotName(index, 'Chart')) ?? 0, size);
       if (detail !== 'spark' && size < least - 1e-9) detail = 'spark';
       size = Math.max(HARD, size);
-      const numbers = value ? knownValues(value) : [];
+      // A chart of columns and lines is read on its columns' axis, which reaches its lines too where
+      // they have none of their own (`comboOf`). It is a chart of its own: it shares no axis or look.
+      const combo = value ? comboOf(value) : undefined;
+      const columns = value ? columnsOf(value) : undefined;
+      const lined = value && combo ? knownValues({ series: value.series.filter((_, at) => combo.lines.includes(at)) }) : [];
+      const over = combo?.ownAxis ? [] : lined;
+      const numbers = value ? knownValues(combo?.ownAxis ? (columns as ChartValue) : value) : [];
       // A stacked chart is read by where its stacks end: its bars are as long as their totals, and
       // those of a stack to 100% as long as the whole. Its numbers stand on the parts of its bars.
-      const stack = value ? stackOf(value) : undefined;
-      const ends = value && stack ? stackEnds(value) : [];
-      const totals = ends.flatMap((each) => [each.up, each.down]).filter((total) => total !== 0);
-      const low = stack === 'percent' ? 0 : stack ? ends.reduce((least, each) => Math.min(least, each.down), 0) : numbers.reduce((least, number) => Math.min(least, number), Infinity);
-      const high = stack === 'percent' ? 1 : stack ? ends.reduce((most, each) => Math.max(most, each.up), 0) : numbers.reduce((most, number) => Math.max(most, number), -Infinity);
-      return { place, value, detail, size, numbers, stack, totals, low, high, most: Math.max(0, high), below: low < 0 };
+      const stack = columns ? stackOf(columns) : undefined;
+      const ends = columns && stack ? stackEnds(columns) : [];
+      const totals = [...ends.flatMap((each) => [each.up, each.down]), ...over].filter((total) => total !== 0);
+      const low = stack === 'percent' ? 0 : stack ? [...ends.map((each) => each.down), ...over].reduce((least, number) => Math.min(least, number), 0) : numbers.reduce((least, number) => Math.min(least, number), Infinity);
+      const high = stack === 'percent' ? 1 : stack ? [...ends.map((each) => each.up), ...over].reduce((most, number) => Math.max(most, number), 0) : numbers.reduce((most, number) => Math.max(most, number), -Infinity);
+      return { place, value, detail, size, numbers, stack, totals, low, high, most: Math.max(0, high), below: low < 0, combo, lines: combo?.ownAxis ? lined : [] };
     });
     type Entry = (typeof entries)[number];
     // The charts of a slide that are drawn in one detail set their names, axis and numbers at one
@@ -1380,7 +1387,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     for (const entry of entries) {
       const { value } = entry;
       // A stack to 100% has an axis of shares, the same in every such chart: it shares no scale, and its numbers are written by its own values.
-      if (!value || value.type === 'pie' || entry.below || !(entry.most > 0) || entry.stack === 'percent') continue;
+      if (!value || value.type === 'pie' || entry.below || !(entry.most > 0) || entry.stack === 'percent' || entry.combo) continue;
       const key = `${value.type}|${value.format === 'percent' ? 'percent' : 'number'}|${value.series.length}|${entry.stack ?? ''}`;
       groups.set(key, [...(groups.get(key) ?? []), entry]);
     }
@@ -1407,7 +1414,10 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       const widest = unit.reduce((most, entry) => entry.numbers.reduce((wide, number) => Math.max(wide, shownAs(number, look).length), most), 1);
       // The longest label of its value axis: a total of a stack, "100%" of a stack to the whole, a value otherwise.
       const axisWidest = stack === 'percent' ? 4 : stack ? unit.reduce((most, entry) => entry.totals.reduce((wide, total) => Math.max(wide, shownAs(total, look).length), most), 1) : widest;
-      return { unit, first, value, stack, shared: unit.length > 1, look, widest, axisWidest, horizontal: value?.type === 'bar', read: unit.filter((entry) => entry.detail !== 'spark') };
+      // The lines' own axis, at the far side, where they have one: in their own format.
+      const lineLook = first.combo?.ownAxis ? numberLook(first.lines, first.combo.format === 'percent') : undefined;
+      const lineWidest = lineLook ? first.lines.reduce((wide, number) => Math.max(wide, shownAs(number, lineLook).length), 1) : undefined;
+      return { unit, first, value, stack, shared: unit.length > 1, look, widest, axisWidest, lineLook, lineWidest, horizontal: value?.type === 'bar', read: unit.filter((entry) => entry.detail !== 'spark') };
     });
     type Way = (typeof ways)[number];
     for (const { unit, shared, look } of ways) {
@@ -1420,7 +1430,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
      */
     const plotOf = (way: Way, entry: Entry, axis: boolean, numbers: boolean): { along: number; across: number } => {
       const value = entry.value as ChartValue;
-      const margins = plotMargins({ horizontal: way.horizontal, size: entry.size, names: value.categories.reduce((most, category) => Math.max(most, category.length), 1), axis: axis ? way.axisWidest : undefined, numbers: numbers && !way.stack ? way.widest : undefined, legend: value.series.length > 1 && !oneLegend });
+      const margins = plotMargins({ horizontal: way.horizontal, size: entry.size, names: value.categories.reduce((most, category) => Math.max(most, category.length), 1), axis: axis ? way.axisWidest : undefined, numbers: numbers && !way.stack ? way.widest : undefined, legend: value.series.length > 1 && !oneLegend, farAxis: axis ? way.lineWidest : undefined });
       const w = Math.max(1, entry.place.area.w - margins.left - margins.right);
       const h = Math.max(1, entry.place.area.h - margins.top - margins.bottom);
       return way.horizontal ? { along: h, across: w } : { along: w, across: h };
@@ -1452,8 +1462,9 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     // an unlike chart beside them can hold.
     const read = ways.filter((way) => way.value && way.value.type !== 'pie' && way.read.length > 0);
     const small = read.filter((way) => way.read.some((entry) => entry.detail === 'compact'));
-    const smallNumbered = small.length > 0 && small.every((way) => way.value?.type !== 'line' && !way.stack && !way.first.below && way.read.every((entry) => entry.detail !== 'compact' || holdsNumbers(way, entry, false)));
-    const fullNumbered = new Map(read.map((way) => [way, way.value?.type !== 'line' && way.read.every((entry) => entry.detail !== 'full' || holdsNumbers(way, entry, true))]));
+    // A chart of columns and lines carries no numbers either: its value axes say them.
+    const smallNumbered = small.length > 0 && small.every((way) => way.value?.type !== 'line' && !way.stack && !way.first.combo && !way.first.below && way.read.every((entry) => entry.detail !== 'compact' || holdsNumbers(way, entry, false)));
+    const fullNumbered = new Map(read.map((way) => [way, way.value?.type !== 'line' && !way.first.combo && way.read.every((entry) => entry.detail !== 'full' || holdsNumbers(way, entry, true))]));
     const numbersOf = (way: Way, entry: Entry): boolean => (entry.detail === 'full' ? fullNumbered.get(way) === true : entry.detail === 'compact' && smallNumbered);
     const axisOf = (entry: Entry): boolean => entry.detail === 'full' || (entry.detail === 'compact' && !smallNumbered);
     for (const way of ways) {
@@ -1486,10 +1497,28 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
         const need = way.horizontal ? (way.axisWidest * WIDE + 1.2) * entry.size : 1.8 * entry.size;
         return clamp(Math.floor(plot.across / need), 2, 4);
       };
+      /**
+       * The lines' own axis, where they have one, has its labels on the gridlines of the columns'
+       * axis: as many steps, each a round amount in the lines' unit, the smallest that holds them.
+       * Lines under nothing beside columns that are not have an axis of their own steps.
+       */
+      const { lineLook } = way;
+      const linesOn = (axis: { min: number; max: number; step: number }) => {
+        if (!lineLook) return;
+        const lines = first.lines;
+        const [lowest, highest] = [Math.min(0, ...lines), Math.max(0, ...lines)];
+        const grain = lineLook.divisor / 10 ** lineLook.decimals;
+        const [under, over] = [axis.min / axis.step, axis.max / axis.step];
+        const tidy = (value: number) => Number(value.toPrecision(12));
+        const step = lowest < 0 && !(under < 0) ? undefined : roundAxis(Math.max(highest / over, under < 0 ? lowest / under : 0), 1, grain).step;
+        const span = step === undefined ? roundSpan(lowest, highest, { steps: withAxis.reduce((fewest, entry) => Math.min(fewest, stepsOf(entry)), Infinity), grain, unit: lineLook.divisor }) : { min: tidy(step * under), max: tidy(step * over), step };
+        for (const entry of unit) (drawnOf.get(entry) as ChartDrawn).lineAxis = { max: span.max, ...(axisOf(entry) ? { step: span.step } : {}), ...(span.min !== 0 ? { min: span.min } : {}) };
+      };
       // A stack to 100% runs from nothing to the whole, labelled in quarters, or in halves where its plot is short.
       if (way.stack === 'percent') {
         const quarters = withAxis.every((entry) => stepsOf(entry) >= 4);
         for (const entry of unit) (drawnOf.get(entry) as ChartDrawn).axis = { max: 1, ...(axisOf(entry) ? { step: quarters ? 0.25 : 0.5 } : {}) };
+        linesOn({ min: 0, max: 1, step: quarters ? 0.25 : 0.5 });
         continue;
       }
       const from = value.type === 'line' && low > 0 && low >= 0.6 * high ? low : undefined;
@@ -1504,6 +1533,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
         const drawn = drawnOf.get(entry) as ChartDrawn;
         drawn.axis = { max: span.max, ...(axisOf(entry) ? { step: span.step } : {}), ...(span.min !== 0 ? { min: span.min } : {}) };
       }
+      linesOn(span);
     }
 
     return entries.map((entry) => {

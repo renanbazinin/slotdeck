@@ -298,6 +298,15 @@ export const CHART_STACK_NOTE =
   'percent: stacked to 100%, to compare how each total divides where its size does not matter (the share of each channel, per year). The values stay the numbers the brief states; ' +
   'where they are percentages (format percent), those of each category add up to 100.';
 export const CHART_STACKS = ['none', 'sum', 'percent'] as const;
+/** Offered with the series of every chart that may hold two series, and asked of none: a series is a line over columns only where the brief has a rate or a target beside amounts. */
+export const CHART_SERIES_LINE: Record<'as' | 'format', JsonSchema> = {
+  as: {
+    type: 'string',
+    enum: ['column', 'line'],
+    description: 'line: in a column chart, this series is drawn as a line over the columns of the others, for a rate or a target over amounts (margin % over revenue); at least one series stays columns',
+  },
+  format: { type: 'string', enum: ['number', 'percent'], description: "Of a series drawn as a line, where it is not the chart's: percent when its values are percentages" },
+};
 export const PHOTO_PROMPT_NOTE = 'What the photo shows, in English: subject, setting, light and mood, in one or two sentences. No text, logos or brand names in the picture.';
 export const PHOTO_ALT_NOTE = 'Short alternative text for screen readers, in the deck language';
 export const PHOTO_ASSET_NOTE = 'Set only when one of the supplied photos fits; it is then used instead of generating one.';
@@ -350,6 +359,8 @@ function slotSchema(planned: PlannedSlot, context: CatalogContext): JsonSchema {
           properties: {
             name: { type: 'string', description: 'What the series measures, a word or two' },
             values: { type: 'array', items: { type: 'number' }, description: 'One number per category, in category order' },
+            // A chart that shows one series has no columns for a line to stand over.
+            ...(planned.slot.maxSeries === 1 ? {} : CHART_SERIES_LINE),
           },
           required: ['name', 'values'],
         },

@@ -103,6 +103,7 @@ export const HE: IssueCatalogue = {
   'chart-stack-one-series': () => 'בתרשים יש סדרה אחת, ולכן אין מה לערום; "stack" לא נלקח בחשבון',
   'chart-stack-below-zero': () => 'תרשים שיש בו ערך שלילי אינו יכול להיות מוערם ל-100%, ולכן "stack" לא נלקח בחשבון',
   'chart-stack-not-whole': () => 'האחוזים בתרשים אינם מסתכמים ל-100 בכל קטגוריה, ולכן הוא אינו יכול להיות מוערם ל-100%; "stack" לא נלקח בחשבון',
+  'chart-line-ignored': (v) => `הערך ${isolate(v.as)} של ${isolate('"as"')} לא נלקח בחשבון: סדרה מוצגת כקו רק עם ${isolate('"as": "line"')}, ורק בתרשים עמודות שנשארת בו לפחות סדרה אחת של עמודות`,
   'chart-values-unstated': (v) => `ערכים בתרשים שלא צוינו בבקשה למצגת: ${isolate(v.numbers)}. כדאי לבדוק אותם לפני השימוש במצגת.`,
   'text-details-unstated': (v) => `${v.count === 1 ? 'פרט שלא צוין' : 'פרטים שלא צוינו'} בבקשה למצגת: ${isolate(v.details)}. כדאי לבדוק ${v.count === 1 ? 'אותו' : 'אותם'} לפני השימוש במצגת.`,
   'word-wider-than-line': (v) => `המילה ${isolate(v.word)} (${characters(v.chars)}) רחבה משורה של התיבה, ולכן היא נשברת באמצע`,
