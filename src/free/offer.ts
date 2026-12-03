@@ -43,7 +43,7 @@ export const FREE_KIND_NOTES: Record<FreeBlockKind, string> = {
   figure: 'one big number and what it counts',
   step: 'a numbered step: a heading and a short text',
   phase: 'one link of a process, drawn as a chain of arrows: its name on the arrow and a short text under it. For three to six phases that follow one another',
-  milestone: 'one point on a timeline: when, what happened, and a short text. For three to six dated events in order',
+  milestone: 'one point on a timeline: when, what happened, and a short text. For three to six dated events in order; with side_by_side 1 they stand one under the other as a vertical timeline, with room for a sentence each',
   option: 'one of two to four things set side by side to compare: its name and a few short points; the recommended one may carry a badge',
   quote: 'a quotation',
   note: 'one highlighted line across the slide, for the bottom line',

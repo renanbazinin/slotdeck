@@ -229,7 +229,7 @@ Four wishes can be stated in `arrange`:
 
 | Field | Values | Meaning |
 | --- | --- | --- |
-| `columns` | whole number from 1 | How many blocks stand side by side on one line. |
+| `columns` | whole number from 1 | How many blocks stand side by side on one line. With 1, two or more milestones are a timeline down the slide (from 0.13.0; see "A process, a timeline and a comparison"). |
 | `lead` | `"left"`, `"right"`, `"top"`, `"none"` | The first block is the main one: larger, at that side of the slide or over the others. `none` sets all blocks alike. Left and right are sides of the slide, whatever the reading direction. |
 | `tone` | `"accent"`, `"tint"` | The blocks stand on a band of the template's colour (from 0.8.0; see "A band of colour"). |
 | `grow` | `false` | The slide keeps the template's own text sizes whatever room its blocks leave (from 0.9.0; see "A slide that leaves room"). Left out, a slide that leaves room sets its text larger. |
@@ -503,6 +503,17 @@ freeSlide({
 - **A milestone** is a dot on a line. Its date (`when`: a date, a quarter, a year) stands over the line, bold,
   in the colour of the dots where that reads on the slide; its heading and an optional text stand under it. One
   line runs under each row of milestones, from the first to the end of the last.
+- **A timeline down the slide** (from 0.13.0). Two or more milestones asked to stand one under the other
+  (`arrange.columns: 1`) are drawn as a vertical timeline. Their dots stand at the start edge of the slide (at
+  the right in a deck read from the right), and one thin line runs through the middle of the dots, from the
+  first to the last. Each date stands beside its dot, level with it; the heading and the text stand under the
+  date, past the dots, across the rest of the width, so that a sentence fits on a line or two. The rows are
+  equally high: as high as the fullest milestone asks, or the least height of a milestone where that is more.
+  Where the room holds less (six under a title), the dates, headings and texts are set smaller, down to three
+  fifths. Where another block stands between milestones, each run of
+  milestones has its own line, and none crosses the block. Seven or more that the room does not hold in one
+  column are set out two or more side by side, each row a line across the slide, as before 0.13.0; so is one
+  milestone asked to stand in one column.
 - **An option** is a column: a name, a short bar, and a list of points in the template's list style, on the
   template's panel. Where one option of the slide has a `badge` and another has none, the one with the badge
   is picked out: its panel is filled in the template's main colour, and its badge, name, points and bullets
@@ -994,8 +1005,9 @@ the conditions above decide only what a new slide may be.
 - A free slide is laid out by rules, not by taste. It is tidy and in the template's look; it is not the work
   of a designer, and a designed pattern is the better slide wherever one fits.
 - Blocks are set out in the order given. There is no free placement by coordinates.
-- A phase, a milestone and an option are drawn one way each. There is no vertical timeline, no arrow between
-  cards, and no matrix of two by two.
+- A phase and an option are drawn one way each, and a milestone two ways: along a line across the slide, or
+  one under the other (`arrange.columns: 1`, from 0.13.0). There is no arrow between cards, and no matrix of
+  two by two.
 - A band of colour (`arrange.tone`) is as high as the boxes drawn on it. A short text alone keeps the box of a
   text alone, so its band is higher than its lines: a quotation or a note says one sentence better there.
 - A free slide has no row of items to vary: its blocks are its items. `items` is ignored on it.

@@ -1077,16 +1077,36 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
   };
   /** How high the arrow of a phase is for a heading of so many lines. */
   const arrowHigh = (head: number, lines: number): number => linesHigh(kit.styles.heading, lines, head) + 1.1 * head;
-  /** A milestone at a width: the sizes of its date, its heading and its text, its dot, and the width its texts have. */
+  /**
+   * A milestone at a width: the sizes of its date, its heading and its text, its dot, and the width
+   * its texts have. `lane` is how far its texts start from its start edge, and `cut` how much
+   * narrower than the block they are.
+   */
   const milestoneForm = (w: number) => {
-    const inner = Math.max(1, w - 0.012 * Wpt);
+    const cut = 0.012 * Wpt;
+    const inner = Math.max(1, w - cut);
     const head = Math.max(HARD, Math.min(headN, halfDown(inner / (WIDE * 12))));
     const textSize = Math.max(HARD, Math.min(bodyN, head, halfDown(inner / (WIDE * 20))));
     const dot = clamp(0.7 * head, 6 * k, 14 * k);
     // From the top of the block to the middle of the line the dots stand on: the date, and a little air.
     const axis = LINE * head + 0.35 * head + dot / 2;
-    return { inner, head, textSize, dot, axis, headTop: axis + dot / 2 + 0.45 * head };
+    return { inner, head, textSize, dot, axis, headTop: axis + dot / 2 + 0.45 * head, lane: 0, cut };
   };
+  /**
+   * Milestones asked to stand one under the other (`arrange.columns` 1, from 0.13.0) are a timeline
+   * that runs down the slide: each has its dot in a lane at its start edge, its date beside the dot
+   * and level with it, and its heading and text under the date, past the lane. `scale` sets it
+   * smaller, for rows that are lower than it needs.
+   */
+  const downForm = (w: number, scale = 1) => {
+    const head = Math.max(HARD, halfDown(scale * Math.min(headN, halfDown(w / (WIDE * 12)))));
+    const textSize = Math.max(HARD, Math.min(head, halfDown(scale * Math.min(bodyN, halfDown(w / (WIDE * 20))))));
+    const dot = clamp(0.7 * head, 6 * k, 14 * k);
+    const lane = dot + 0.6 * head;
+    return { inner: Math.max(1, w - lane), head, textSize, dot, axis: (LINE * head) / 2, headTop: LINE * head + 0.1 * head, lane, cut: lane };
+  };
+  /** Whether the slide's milestones were asked to stand one under the other: two or more, one side by side. */
+  const downAsked = slide.arrange?.columns === 1 && kinds.filter((kind) => kind === 'milestone').length >= 2;
   /** An option at a width: its padding, the width inside it, and the sizes of its badge, its heading and its points. */
   const optionForm = (w: number, h = Infinity) => {
     const p = pad(w, h);
@@ -1100,8 +1120,18 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
   const badged = kinds.some((kind, position) => kind === 'option' && has(position + 1, 'option', 'Badge'));
   /** The lines the heading of a phase, a milestone or an option takes on lines of so many characters: one or two. */
   const headLinesOf = (index: number, across: number): number => Math.min(2, headingLines(index, across));
-  /** How high a phase, a milestone or an option needs to be at a width: its parts one under the other, as high as what is written takes. */
-  const flowHeight = (index: number, kind: FreeBlockKind, widthU: number): number | undefined => {
+  /** How high a milestone of a form needs to be, in points: its date, its heading, and its text where it has one. */
+  const milestoneHigh = (index: number, form: ReturnType<typeof milestoneForm>): number => {
+    const heading = linesHigh(kit.styles.heading, headLinesOf(index, perLine(form.inner, form.head)), form.head);
+    const text = has(index, 'milestone', 'Text') ? 0.3 * form.head + cardTextHigh(said(index, 'Text'), form.inner, form.textSize, kit.styles.body) + 0.4 * LINE * form.textSize : 0;
+    return form.headTop + heading + text;
+  };
+  /**
+   * How high a phase, a milestone or an option needs to be at a width: its parts one under the
+   * other, as high as what is written takes. `columns` is the number side by side the slide is
+   * being set out with: milestones asked to stand one under the other are a timeline down the slide.
+   */
+  const flowHeight = (index: number, kind: FreeBlockKind, widthU: number, columns?: number): number | undefined => {
     const w = widthU * Wpt;
     if (kind === 'phase') {
       const form = phaseForm(w);
@@ -1109,12 +1139,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
       const text = has(index, kind, 'Text') ? 0.5 * form.textSize + cardTextHigh(said(index, 'Text'), form.under, form.textSize, kit.styles.body) + 0.4 * LINE * form.textSize : 0;
       return (arrow + text) / Wpt;
     }
-    if (kind === 'milestone') {
-      const form = milestoneForm(w);
-      const heading = linesHigh(kit.styles.heading, headLinesOf(index, perLine(form.inner, form.head)), form.head);
-      const text = has(index, kind, 'Text') ? 0.3 * form.head + cardTextHigh(said(index, 'Text'), form.inner, form.textSize, kit.styles.body) + 0.4 * LINE * form.textSize : 0;
-      return (form.headTop + heading + text) / Wpt;
-    }
+    if (kind === 'milestone') return milestoneHigh(index, downAsked && columns === 1 ? downForm(w) : milestoneForm(w)) / Wpt;
     if (kind === 'option') {
       const form = optionForm(w);
       const heading = linesHigh(kit.styles.heading, headLinesOf(index, perLine(form.inner, form.head)), form.head);
@@ -1132,7 +1157,7 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     arrange: slide.arrange as FreeArrange | undefined,
     rtl,
     noteHeight,
-    needed: (index, kind, width) => cardHeight(index, kind, width) ?? flowHeight(index, kind, width),
+    needed: (index, kind, width, columns) => cardHeight(index, kind, width) ?? flowHeight(index, kind, width, columns),
     likely: (index, kind, width) => cardHeight(index, kind, width, true),
     prose: proseHeight,
     crowded,
@@ -2062,41 +2087,67 @@ function planWith(kit: FreeKit, slide: Pick<SlideSpec, 'blocks' | 'arrange' | 's
     }
   }
 
-  // ---- milestones: a timeline, a dot on a line for each, its date over the line and what happened under it
+  // ---- milestones: a timeline, a dot on a line for each, its date over the line and what happened under it;
+  // asked one under the other, a line down the start edge, each date beside its dot (`downForm`)
   {
     const blocks = blocksOf('milestone');
     if (blocks.length > 0) {
       const headStyle = kit.styles.heading;
       const textStyle = kit.styles.body;
       const rects = blocks.map(rectOf);
-      const form = milestoneForm(Math.min(...rects.map((rect) => rect.w)));
+      const down = downAsked && !layout.relaxed;
+      const narrowest = Math.min(...rects.map((rect) => rect.w));
+      let form = down ? downForm(narrowest) : milestoneForm(narrowest);
+      // Where a row is lower than what is written on it needs (six in the room of four), the timeline is set smaller, by twentieths, to three fifths at the least.
+      for (let scale = 0.95; down && scale > 0.6 - 1e-9 && blocks.some((block, i) => milestoneHigh(block.index, form) > (rects[i] as Rect).h + 0.5); scale -= 0.05) form = downForm(narrowest, scale);
       const lines = Math.max(1, ...blocks.map((block) => headLinesOf(block.index, perLine(form.inner, form.head))));
       const headHigh = linesHigh(headStyle, lines, form.head);
       const textTop = form.headTop + headHigh + 0.3 * form.head;
       const thick = Math.max(0.75, 1.5 * k);
       const rooms = blocks.map((block, i) => {
         const rect = rects[i] as Rect;
-        return { block, rect, width: Math.max(1, rect.w - 0.012 * Wpt), height: Math.max(LINE * HARD, rect.h - textTop), written: has(block.index, 'milestone', 'Text') };
+        return { block, rect, width: Math.max(1, rect.w - form.cut), height: Math.max(LINE * HARD, rect.h - textTop), written: has(block.index, 'milestone', 'Text') };
       });
       const written = rooms.filter((room) => room.written);
       const textSize = written.length > 0 ? sized(written.map((room) => ({ chars: said(room.block.index, 'Text'), paragraphs: 1, width: room.width, height: room.height, style: textStyle, card: true })), form.textSize) : form.textSize;
-      // One line for each row of milestones, from its first to the end of its last, behind their dots.
-      const rows = new Map<number, Rect[]>();
-      for (const rect of rects) rows.set(Math.round(rect.y * 10), [...(rows.get(Math.round(rect.y * 10)) ?? []), rect]);
+      const lineColor = mix(strongFill, kit.background, 0.45);
       let row = 0;
-      for (const line of rows.values()) {
-        const from = Math.min(...line.map((rect) => rect.x));
-        const to = Math.max(...line.map((rect) => rect.x + rect.w));
-        shapes.push({ id: String(nextId++), name: `Timeline ${++row}`, kind: 'drawn', geometry: 'rect', color: mix(strongFill, kit.background, 0.45), box: toBox(from, (line[0] as Rect).y + form.axis - thick / 2, to - from, thick) });
+      if (down) {
+        // One line down the dots of each run of milestones that follow one another in one column,
+        // from the middle of its first dot to that of its last: never across a block between them.
+        const runs: Rect[][] = [];
+        let previous: LaidBlock | undefined;
+        for (const block of layout.blocks) {
+          if (block.kind === 'note') continue;
+          const run = runs[runs.length - 1];
+          if (block.kind === 'milestone' && previous?.kind === 'milestone' && run && Math.abs(previous.box.x - block.box.x) < 1e-6) run.push(rectOf(block));
+          else if (block.kind === 'milestone') runs.push([rectOf(block)]);
+          previous = block;
+        }
+        for (const run of runs.filter((entry) => entry.length > 1)) {
+          const first = run[0] as Rect;
+          const end = run[run.length - 1] as Rect;
+          shapes.push({ id: String(nextId++), name: `Timeline ${++row}`, kind: 'drawn', geometry: 'rect', color: lineColor, box: inBlock(first, first.x + form.dot / 2 - thick / 2, first.y + form.axis, thick, end.y - first.y) });
+        }
+      } else {
+        // One line for each row of milestones, from its first to the end of its last, behind their dots.
+        const rows = new Map<number, Rect[]>();
+        for (const rect of rects) rows.set(Math.round(rect.y * 10), [...(rows.get(Math.round(rect.y * 10)) ?? []), rect]);
+        for (const line of rows.values()) {
+          const from = Math.min(...line.map((rect) => rect.x));
+          const to = Math.max(...line.map((rect) => rect.x + rect.w));
+          shapes.push({ id: String(nextId++), name: `Timeline ${++row}`, kind: 'drawn', geometry: 'rect', color: lineColor, box: toBox(from, (line[0] as Rect).y + form.axis - thick / 2, to - from, thick) });
+        }
       }
       for (const room of rooms) {
         const { block, rect } = room;
+        const x = rect.x + form.lane;
         shapes.push({ id: String(nextId++), name: `Block ${block.index} dot`, kind: 'drawn', geometry: 'ellipse', color: strongFill, box: inBlock(rect, rect.x, rect.y + form.axis - form.dot / 2, form.dot, form.dot) });
-        text(block.index, 'when', headStyle, form.head, inBlock(rect, rect.x, rect.y, room.width, LINE * form.head), room.width, LINE * form.head, { slot: freeSlotName(block.index, 'When'), required: true, most: perLine(room.width, form.head), describe: 'When it happens, as short as it can be said: a date, a quarter, a year', bold: true, several: false, ...(strongInk ? { color: strongInk } : {}) });
-        text(block.index, 'heading', headStyle, form.head, inBlock(rect, rect.x, rect.y + form.headTop, room.width, headHigh), room.width, headHigh, { slot: freeSlotName(block.index, 'Heading'), required: true, most: perLine(form.inner, form.head) * lines, describe: 'What happens then, in a few words', several: lines > 1 });
+        text(block.index, 'when', headStyle, form.head, inBlock(rect, x, rect.y, room.width, LINE * form.head), room.width, LINE * form.head, { slot: freeSlotName(block.index, 'When'), required: true, most: perLine(room.width, form.head), describe: 'When it happens, as short as it can be said: a date, a quarter, a year', bold: true, several: false, ...(strongInk ? { color: strongInk } : {}) });
+        text(block.index, 'heading', headStyle, form.head, inBlock(rect, x, rect.y + form.headTop, room.width, headHigh), room.width, headHigh, { slot: freeSlotName(block.index, 'Heading'), required: true, most: perLine(form.inner, form.head) * lines, describe: 'What happens then, in a few words', several: lines > 1 });
         if (!room.written) continue;
         const holds = planning ? capacity(room.width, room.height, textSize, hang, 1, lineOf(textStyle, textSize)) : cardCapacity(room.width, room.height, textSize, textStyle, hang);
-        text(block.index, 'text', textStyle, textSize, inBlock(rect, rect.x, rect.y + textTop, room.width, room.height), room.width, room.height, { slot: freeSlotName(block.index, 'Text'), most: holds, describe: say('A sentence more about it. Give one to every milestone of the slide, or to none', target(holds)) as string });
+        text(block.index, 'text', textStyle, textSize, inBlock(rect, x, rect.y + textTop, room.width, room.height), room.width, room.height, { slot: freeSlotName(block.index, 'Text'), most: holds, describe: say('A sentence more about it. Give one to every milestone of the slide, or to none', target(holds)) as string });
       }
     }
   }

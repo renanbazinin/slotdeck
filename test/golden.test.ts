@@ -229,16 +229,35 @@ for (const [name, deck] of Object.entries(stackedDecks)) {
 // Decks with milestones, as 0.12.0 drew them (test/fixtures/milestones-0.12.0.json): a row of four,
 // a row with a note under it, a row on a band, twelve in two rows, and one milestone asked to stand
 // in one column, reading left to right and right to left. A deck stored then renders the same after
-// an upgrade.
+// an upgrade. So do seven and eight asked to stand in one column, which the room does not hold: they
+// are set out two side by side, and warn that their texts are too long there, as they did.
 const milestoneDecks = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'milestones-0.12.0.json'), 'utf8')) as Record<string, DeckSpec>;
-const milestoneHashes: Record<string, string> = {
-  'milestones ltr': '9b255d9e2c08e340',
-  'milestones rtl': '1f8d7a38b70cb183',
+const milestoneHashes: Record<string, { parts: string; warnings: number }> = {
+  'milestones ltr': { parts: '9b255d9e2c08e340', warnings: 0 },
+  'milestones rtl': { parts: '1f8d7a38b70cb183', warnings: 0 },
+  'milestones relaxed ltr': { parts: '92971882b2b0dd13', warnings: 14 },
+  'milestones relaxed rtl': { parts: 'b8df3ddc5362431a', warnings: 14 },
 };
 
 for (const [name, deck] of Object.entries(milestoneDecks)) {
   test(`renders as 0.12.0 did: ${name}`, () => {
     const { pptx: file, warnings } = renderDeck(demo(), deck, { layout: 'adaptive' });
-    assert.deepEqual({ parts: partsHash(file), warnings: warnings.length }, { parts: milestoneHashes[name], warnings: 0 }, `"${name}" is not what 0.12.0 rendered`);
+    assert.deepEqual({ parts: partsHash(file), warnings: warnings.length }, milestoneHashes[name], `"${name}" is not what 0.12.0 rendered`);
+  });
+}
+
+// Timelines that run down the slide, as 0.13.0 draws them (test/fixtures/timeline-0.13.0.json):
+// three, four with a note under them, and six milestones asked to stand in one column, and a card
+// between two milestones, reading left to right and right to left.
+const timelineDecks = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'timeline-0.13.0.json'), 'utf8')) as Record<string, DeckSpec>;
+const timelineHashes: Record<string, string> = {
+  'timeline ltr': 'aece6e8bd62cf4df',
+  'timeline rtl': '35904b821d8f8f27',
+};
+
+for (const [name, deck] of Object.entries(timelineDecks)) {
+  test(`renders as 0.13.0 did: ${name}`, () => {
+    const { pptx: file, warnings } = renderDeck(demo(), deck, { layout: 'adaptive' });
+    assert.deepEqual({ parts: partsHash(file), warnings: warnings.length }, { parts: timelineHashes[name], warnings: 0 }, `"${name}" is not what 0.13.0 rendered`);
   });
 }

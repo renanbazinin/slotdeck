@@ -1,0 +1,239 @@
+{
+  "timeline ltr": {
+    "version": 1,
+    "language": "en",
+    "direction": "ltr",
+    "fields": {
+      "organizationDepartment": "Riverbend Bike Share"
+    },
+    "slides": [
+      {
+        "pattern": "free",
+        "blocks": [
+          "milestone",
+          "milestone",
+          "milestone"
+        ],
+        "slots": {
+          "title": "Three, one under the other",
+          "b1When": "Q1 2026",
+          "b1Heading": "North Bridge opens",
+          "b1Text": "Forty docks beside the tram stop, open day and night.",
+          "b2When": "Q3 2026",
+          "b2Heading": "E-bikes arrive",
+          "b2Text": "A first fleet of 120, charged at the depot overnight.",
+          "b3When": "Q1 2027",
+          "b3Heading": "One pass",
+          "b3Text": "Bikes and trams on one ticket, bought in one app."
+        },
+        "arrange": {
+          "columns": 1
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": [
+          "milestone",
+          "milestone",
+          "milestone",
+          "milestone",
+          "note"
+        ],
+        "slots": {
+          "title": "Four and a note",
+          "b1When": "Q1 2026",
+          "b1Heading": "North Bridge opens",
+          "b1Text": "Forty docks beside the tram stop, open day and night.",
+          "b2When": "Q3 2026",
+          "b2Heading": "E-bikes arrive",
+          "b2Text": "A first fleet of 120, charged at the depot overnight.",
+          "b3When": "Q1 2027",
+          "b3Heading": "One pass",
+          "b3Text": "Bikes and trams on one ticket, bought in one app.",
+          "b4When": "Q4 2027",
+          "b4Heading": "South loop",
+          "b5Text": "Three years, one network."
+        },
+        "arrange": {
+          "columns": 1
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": [
+          "milestone",
+          "milestone",
+          "milestone",
+          "milestone",
+          "milestone",
+          "milestone"
+        ],
+        "slots": {
+          "title": "Six, one under the other",
+          "b1When": "Q1 2026",
+          "b1Heading": "North Bridge opens",
+          "b1Text": "Forty docks beside the tram stop, open day and night.",
+          "b2When": "Q3 2026",
+          "b2Heading": "E-bikes arrive",
+          "b2Text": "A first fleet of 120, charged at the depot overnight.",
+          "b3When": "Q1 2027",
+          "b3Heading": "One pass",
+          "b3Text": "Bikes and trams on one ticket, bought in one app.",
+          "b4When": "Q4 2027",
+          "b4Heading": "South loop",
+          "b5When": "Q2 2028",
+          "b5Heading": "West depot",
+          "b5Text": "Room for 300 bikes and a repair shop.",
+          "b6When": "Q4 2028",
+          "b6Heading": "Night service",
+          "b6Text": "Bikes until two in the morning."
+        },
+        "arrange": {
+          "columns": 1
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": [
+          "milestone",
+          "card",
+          "milestone"
+        ],
+        "slots": {
+          "title": "A card between two",
+          "b1When": "Q1 2026",
+          "b1Heading": "North Bridge opens",
+          "b1Text": "Forty docks beside the tram stop, open day and night.",
+          "b2Heading": "Paid for",
+          "b2Text": "The city pays half, fares the rest.",
+          "b3When": "Q3 2026",
+          "b3Heading": "E-bikes arrive",
+          "b3Text": "A first fleet of 120, charged at the depot overnight."
+        },
+        "arrange": {
+          "columns": 1
+        }
+      }
+    ]
+  },
+  "timeline rtl": {
+    "version": 1,
+    "title": "אופני הנהר: הדרך ל-2028",
+    "brief": "Hand-written fixture for timelines that run down the slide, right to left, on the demo template. The organization and all its numbers are invented.",
+    "language": "he",
+    "direction": "rtl",
+    "chartDirection": "rtl",
+    "fields": {
+      "organizationDepartment": "אופני הנהר  |  סיכום עונה"
+    },
+    "slides": [
+      {
+        "pattern": "free",
+        "blocks": [
+          "milestone",
+          "milestone",
+          "milestone"
+        ],
+        "slots": {
+          "title": "שלוש, אחת מתחת לשנייה",
+          "b1When": "רבעון 1 2026",
+          "b1Heading": "גשר הצפון נפתח",
+          "b1Text": "ארבעים עמדות ליד תחנת הרכבת, פתוחות יומם ולילה.",
+          "b2When": "רבעון 3 2026",
+          "b2Heading": "אופניים חשמליים",
+          "b2Text": "צי ראשון של 120, נטענים במחסן בלילה.",
+          "b3When": "רבעון 1 2027",
+          "b3Heading": "כרטיס אחד",
+          "b3Text": "אופניים ורכבת בכרטיס אחד, שנקנה באפליקציה אחת."
+        },
+        "arrange": {
+          "columns": 1
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": [
+          "milestone",
+          "milestone",
+          "milestone",
+          "milestone",
+          "note"
+        ],
+        "slots": {
+          "title": "ארבע והערה",
+          "b1When": "רבעון 1 2026",
+          "b1Heading": "גשר הצפון נפתח",
+          "b1Text": "ארבעים עמדות ליד תחנת הרכבת, פתוחות יומם ולילה.",
+          "b2When": "רבעון 3 2026",
+          "b2Heading": "אופניים חשמליים",
+          "b2Text": "צי ראשון של 120, נטענים במחסן בלילה.",
+          "b3When": "רבעון 1 2027",
+          "b3Heading": "כרטיס אחד",
+          "b3Text": "אופניים ורכבת בכרטיס אחד, שנקנה באפליקציה אחת.",
+          "b4When": "רבעון 4 2027",
+          "b4Heading": "הלולאה הדרומית",
+          "b5Text": "שלוש שנים, רשת אחת."
+        },
+        "arrange": {
+          "columns": 1
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": [
+          "milestone",
+          "milestone",
+          "milestone",
+          "milestone",
+          "milestone",
+          "milestone"
+        ],
+        "slots": {
+          "title": "שש, אחת מתחת לשנייה",
+          "b1When": "רבעון 1 2026",
+          "b1Heading": "גשר הצפון נפתח",
+          "b1Text": "ארבעים עמדות ליד תחנת הרכבת, פתוחות יומם ולילה.",
+          "b2When": "רבעון 3 2026",
+          "b2Heading": "אופניים חשמליים",
+          "b2Text": "צי ראשון של 120, נטענים במחסן בלילה.",
+          "b3When": "רבעון 1 2027",
+          "b3Heading": "כרטיס אחד",
+          "b3Text": "אופניים ורכבת בכרטיס אחד, שנקנה באפליקציה אחת.",
+          "b4When": "רבעון 4 2027",
+          "b4Heading": "הלולאה הדרומית",
+          "b5When": "רבעון 2 2028",
+          "b5Heading": "מחסן המערב",
+          "b5Text": "מקום ל-300 אופניים ולמוסך.",
+          "b6When": "רבעון 4 2028",
+          "b6Heading": "שירות לילה",
+          "b6Text": "אופניים עד שתיים בלילה."
+        },
+        "arrange": {
+          "columns": 1
+        }
+      },
+      {
+        "pattern": "free",
+        "blocks": [
+          "milestone",
+          "card",
+          "milestone"
+        ],
+        "slots": {
+          "title": "כרטיס בין שתיים",
+          "b1When": "רבעון 1 2026",
+          "b1Heading": "גשר הצפון נפתח",
+          "b1Text": "ארבעים עמדות ליד תחנת הרכבת, פתוחות יומם ולילה.",
+          "b2Heading": "המימון",
+          "b2Text": "העירייה משלמת חצי, הנסיעות את השאר.",
+          "b3When": "רבעון 3 2026",
+          "b3Heading": "אופניים חשמליים",
+          "b3Text": "צי ראשון של 120, נטענים במחסן בלילה."
+        },
+        "arrange": {
+          "columns": 1
+        }
+      }
+    ]
+  }
+}

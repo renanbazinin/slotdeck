@@ -290,8 +290,8 @@ function choose(kinds: FreeBlockKind[], box: Box, gap: number, beside?: boolean)
   return even ?? best;
 }
 
-/** How high a block needs to be at a width, in slide widths; `undefined` when it takes the room there is. */
-type Needed = ((index: number, kind: FreeBlockKind, width: number) => number | undefined) | undefined;
+/** How high a block needs to be at a width, in slide widths, with so many side by side when that was asked for; `undefined` when it takes the room there is. */
+type Needed = ((index: number, kind: FreeBlockKind, width: number, columns?: number) => number | undefined) | undefined;
 
 /** How a grid is made: so many on a line when that was asked for, how high its blocks need to be, whether it stands beside a main block, whether its blocks are tiles. */
 interface GridOptions {
@@ -336,7 +336,7 @@ function grid(blocks: Block[], box: Box, gap: number, options: GridOptions = {})
   // A line is no higher than its highest block wants to be: three figures do not become three
   // towers, and a card is as high as what is written on it.
   const figures = blocks.every((block) => block.kind === 'figure');
-  const wants = (block: Block) => Math.min(highest(block.kind, beside, figures) * cw, Math.max(KINDS[block.kind].minH, needed?.(block.index, block.kind, cw) ?? Infinity));
+  const wants = (block: Block) => Math.min(highest(block.kind, beside, figures) * cw, Math.max(KINDS[block.kind].minH, needed?.(block.index, block.kind, cw, columns) ?? Infinity));
   const ch = Math.min(room, Math.max(...blocks.map(wants)));
   const out: Placed[] = [];
   let next = 0;
@@ -430,8 +430,12 @@ export interface ArrangeOptions {
    * is asked again for its height at every size that is tried.
    */
   noteHeight?: (index: number, width: number, lower: number) => number;
-  /** How high a block needs to be at a width, in slide widths: a card as high as its text. Not asked for blocks beside a lead, which share its height. */
-  needed?: (index: number, kind: FreeBlockKind, width: number) => number | undefined;
+  /**
+   * How high a block needs to be at a width, in slide widths: a card as high as its text. Not
+   * asked for blocks beside a lead, which share its height. `columns` is the number of blocks
+   * side by side the slide is being set out with, when one was asked for or is tried instead.
+   */
+  needed?: (index: number, kind: FreeBlockKind, width: number, columns?: number) => number | undefined;
   /**
    * How far down a card or a step what is written on it most likely reaches once it is set, from
    * the card's top, in slide widths: less than it needs, which is counted with room to spare. A
