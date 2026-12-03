@@ -7,7 +7,7 @@
 import { contrast, mix, readable } from '../color/space.ts';
 import { FREE_PATTERN, freeTone } from '../deck/spec.ts';
 import type { FreeArrange, FreeBlockKind, SlideSpec, SlotValue } from '../deck/spec.ts';
-import { columnsOf, comboOf, isChartValue, isTableValue, isTextValue, knownValues, plainText, stackEnds, stackOf, toParagraphs } from '../deck/spec.ts';
+import { columnsOf, comboOf, isChartValue, isTableValue, isTextValue, knownValues, linesApart, plainText, stackEnds, stackOf, toParagraphs } from '../deck/spec.ts';
 import type { ChartValue } from '../deck/spec.ts';
 import { headingPlaces, headingsOver } from '../deck/headings.ts';
 import type { HeadingOver } from '../deck/headings.ts';
@@ -690,7 +690,10 @@ const ALIKE = 5;
 const drawable = (value: SlotValue | undefined): ChartValue | undefined => {
   if (!isChartValue(value) || value.categories.length === 0 || value.series.length === 0) return undefined;
   const sound = value.series.every((series) => Array.isArray(series?.values) && series.values.length === value.categories.length && series.values.every((number) => number === null || (typeof number === 'number' && Number.isFinite(number))));
-  return sound && knownValues(value).length > 0 && value.categories.every((category) => typeof category === 'string') ? value : undefined;
+  // The chart as it is drawn: without the lines in another format than the first line's (`linesApart`).
+  const apart = linesApart(value);
+  const drawn = apart.length > 0 ? { ...value, series: value.series.filter((_, at) => !apart.includes(at)) } : value;
+  return sound && knownValues(drawn).length > 0 && value.categories.every((category) => typeof category === 'string') ? drawn : undefined;
 };
 
 /** The paragraphs of a text value. A value that is no text counts as empty: the deck's check reports it. */

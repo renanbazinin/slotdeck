@@ -228,6 +228,12 @@ test('a line in another format than the first line\'s is left out, and the check
   assert.ok(xml.includes('Margin') && !xml.includes('Stores'));
   // Lines of one format are all kept.
   assert.deepEqual(validateDeck(template, deckOf(slide({ ...chart, series: [revenue, margin, { ...stores, format: 'percent' }] }))), []);
+  // On a free slide the chart is planned as it is drawn: the line kept stands inside the axis, not one made for the line left out.
+  const small = { type: 'column', categories: years, series: [{ name: 'Revenue', values: [10, 12, 14, 16] }, { name: 'Target', values: [20, 22, 25, 30], as: 'line' }, { name: 'Share', values: [5, 6, 7, 8], as: 'line', format: 'percent' }] } as ChartValue;
+  const freeDeck: DeckSpec = { version: 1, fields: { organizationDepartment: 'Riverbend' }, slides: [{ pattern: 'free', blocks: ['chart'], slots: { title: 'Rides', b1Chart: small } }] };
+  const free = strFromU8(unzipSync(renderDeck(demo, freeDeck, { layout: 'adaptive' }).pptx)['ppt/charts/chart1.xml'] as Uint8Array);
+  const maxes = all(free, 'valAx').map((axis) => Number(/<c:max val="([\d.-]+)"\/>/.exec(axis)?.[1]));
+  assert.ok(!free.includes('Share') && maxes.length > 0 && maxes.every((max) => max >= 30), JSON.stringify(maxes));
 });
 
 test('on a free slide a combo shares no axis with a like chart beside it, nor a legend for the slide', () => {
