@@ -276,7 +276,8 @@ they are parts of one whole:
   divides. The data stays the values the deck gave, in the chart and in Edit Data.
 - The number of a part stands in its middle, in white or black where the chart's own text colour does not read
   on the part's colour. It is the value the deck gave, at 100% too: give shares with `"format": "percent"` to
-  have the parts read 52%, or 55.5%. A part too short for its number has none, and a small chart shows none,
+  have the parts read 52%. Every part of a chart has as many decimals as the value with the most, up to two:
+  beside 55.5%, a share of 52 reads 52.0%. A part too short for its number has none, and a small chart shows none,
   as any small chart. A chart whose columns, as they are drawn, are narrower than its widest number, or whose
   horizontal bars are thinner than its text is high, shows none either; in a chart that reads right to left
   the legend at the side takes its width from the columns. On one of the template's own chart layouts, a
@@ -323,7 +324,9 @@ others, for a rate or a target over amounts:
 - `stack` stacks the columns alone, where they are two series or more; a line stands over the stack. One
   series of columns under a line is told by `chart-stack-one-series`.
 - No numbers are written at the columns nor on the lines: the value axes say them.
-- A chart that reads right to left has its columns' axis on the right and the lines' axis on the left.
+- A chart that reads right to left has its columns' axis on the right and the lines' axis on the left. Where
+  the lines have an axis of their own, the chart's legend stands under the plot, as left to right, and
+  PowerPoint lists it from the left (from 0.14.1).
 - In a `bar`, `line` or `pie` chart, in a column chart whose every series is a line, and for a value other
   than `"line"` or `"column"`, `as` is ignored and `validateDeck` says so (`chart-line-ignored`). The chart is
   drawn as without it.

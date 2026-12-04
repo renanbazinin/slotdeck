@@ -295,8 +295,9 @@ export interface ChartWriting {
    * The chart reads right to left: the first category stands on the right of columns and lines,
    * with their value axis on the right, and horizontal bars grow from the right, with their names
    * on the right. The room kept around the plot is mirrored with it, and a legend of its own stands
-   * upright at the left, first series at the top. A pie is drawn as it is. Left out, a chart reads
-   * left to right, whatever direction its text reads.
+   * upright at the left, first series at the top; under the plot where lines over columns have a
+   * value axis of their own, which stands at the left. A pie is drawn as it is. Left out, a chart
+   * reads left to right, whatever direction its text reads.
    */
   mirrored?: boolean;
   /** The deck's language, which names the language of a chart whose names are left to right (see {@link chartLanguage}). */
@@ -427,7 +428,9 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
   // PowerPoint sets a legend under a chart from the left whatever direction the chart reads, while
   // the bars of a group follow the chart. In a chart that reads right to left the legend stands
   // upright at the left, opposite the value axis, its first series at the top, as either reader reads it.
-  const sideLegend = ownLegend && mirrored;
+  // Lines with a value axis of their own have it at the left: there the legend stood against its
+  // labels, and it stands under the plot, as left to right (from 0.14.1).
+  const sideLegend = ownLegend && mirrored && !combo?.ownAxis;
   /** About how wide the legend's longest entry is, a key and a name, in points. */
   const legendWide = chart.series.reduce((most, series, index) => Math.max(most, ((isLine(index) ? 3.2 : 1.6) + series.name.length * 0.5 + 0.8) * size), 0);
   /** About how wide the legend's entries are in one line, in points: where it is wider than its frame, PowerPoint sets it over more lines. */
@@ -449,7 +452,15 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
           ...(combo?.ownAxis ? { farAxis: lineEnd ? widestOf(axisLabels(lineEnd), lineStepDecimals, lineLook) : widestOf(lineValues, undefined, lineLook) + 1 } : {}),
         })
       : undefined;
-  const margins = room && mirrored ? { ...room, left: room.right + (sideLegend ? legendWide + 0.6 * size : 0), right: room.left } : room;
+  const mirror = (air: number) => (room && mirrored ? { ...room, left: room.right + (sideLegend ? legendWide + air : 0), right: room.left } : room);
+  // A legend at the side stands a size and a fifth in from the frame's edge: a chart beside it that reads
+  // right to left has its value labels up to its own edge there (from 0.14.1; it stood a fifth in). The
+  // plot gives it that size `further` only as far as the plot keeps the least `counted` draws, and a
+  // hundredth of a point: a plot left to PowerPoint stays as it was, and no counted plot is left to it.
+  const kept = mirror(0.6 * size);
+  const counts = sideLegend && drawn && kept && drawn.height - kept.top - kept.bottom >= 0.25 * drawn.height;
+  const further = counts ? Math.max(0, Math.min(size, drawn.width - kept.left - kept.right - 0.3 * drawn.width - 0.01)) : 0;
+  const margins = mirror(0.6 * size + further);
   /**
    * Every how many categories one is named under columns: as many as have room side by side.
    * Each has the width of its place in the plot, which is what PowerPoint gives a name before
@@ -649,7 +660,7 @@ export function buildChartXml(chart: ChartValue, slot: ChartSlotDef, workbookRel
       // Upright at the left, in the middle of the plot's height: a line for each series.
       const high = chart.series.length * 1.4 * size;
       const y = Math.max(0, margins.top + (h - high) / 2);
-      legendAt = `<c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${share((0.2 * size) / drawn.width)}"/><c:y val="${share(y / drawn.height)}"/></c:manualLayout></c:layout>`;
+      legendAt = `<c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${share((0.2 * size + further) / drawn.width)}"/><c:y val="${share(y / drawn.height)}"/></c:manualLayout></c:layout>`;
     } else if (ownLegend) {
       // A key and a name for each series: about how wide the legend is, to set it under the middle of the plot.
       const wide = chart.series.reduce((sum, series, index) => sum + ((isLine(index) ? 3.2 : 1.6) + series.name.length * 0.5 + 0.8) * size, 0);

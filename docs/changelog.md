@@ -3,6 +3,52 @@
 What changed in each version, newest first, with what to do when upgrading. The version you have installed is
 in `node_modules/slotdeck/package.json`.
 
+## 0.14.1
+
+The legend of a chart that reads right to left (`chartDirection: "rtl"`) stands clear of the value labels beside
+it. Charts that read left to right are drawn as they were, and a deck renders the same file unless it, or its
+manifest, sets `chartDirection` to `"rtl"`.
+
+### Fixed
+
+- **A chart of columns and lines that reads right to left has its legend under the plot where the lines have a
+  value axis of their own.** That axis stands at the left, and the legend at the left stood a few points from
+  its labels: on the demo template's chart layout a series name ended 13 pt before the label "10%" on the same
+  line, and read as one label with it. On a free slide the legend stood nearer a text block beside the chart
+  than its own plot. It now stands under the plot, as left to right. Lines on the columns' axis leave the left
+  free, and their legend stands there as before.
+- **On a free slide, a legend at the side of a chart that reads right to left stands clear of the chart to its
+  left.** That chart has its value labels up to the edge of its frame, and the legend stood a fifth of a text
+  size in from the edge of its own. Between two charts side by side, or four small charts in a row each with
+  a legend of its own, the legend stood about as near the neighbour's labels as its own plot, and read as the
+  neighbour's. It stands a size and a fifth in, and the plot keeps the room it kept from the legend: the plot
+  is a text size narrower. A plot that would then be under three tenths of its frame, the least the software
+  draws itself, gives the legend only what it has over that, and is drawn as before rather than left to
+  PowerPoint. Small charts that share the slide's legend have none at the side, and are as they were: their
+  row is the row left to right, mirrored.
+- **`deck-format.md` says how the parts of a stack are written.** It said shares read "52%, or 55.5%". One
+  chart has one number of decimals: every part has as many as the value with the most, up to two, so beside
+  55.5% a share of 52 reads 52.0%. The code is as it was.
+
+### Upgrading from 0.14.0
+
+- **Nothing has to change.** Only charts drawn right to left change, in a deck or a manifest with
+  `chartDirection: "rtl"`: a chart of columns and lines whose lines have an axis of their own, and a chart on a
+  free slide with a legend of its own at its side. A deck renders the same file otherwise.
+
+### Known
+
+- PowerPoint sets a legend under a chart from the left, whatever direction the chart reads. In a chart of
+  columns and lines that reads right to left its first series is at the left, and with two series of columns or
+  more the names run the other way from the columns of a group.
+- On a free slide, whether numbers stand at the bars of a chart is decided with its legend under its plot. A
+  chart that reads right to left has it at the side, where it takes its width from the columns: the numbers of
+  columns side by side are not checked again there, as a stack's are.
+- On a free slide that reads right to left, a chart of columns and lines whose lines have an axis of their own
+  keeps a line under its plot for its legend, and a chart beside it with a legend at the side does not: the
+  two plots end a text size and a half apart, and so do their category names. In 0.14.0 they ended level.
+  Left to right, a chart with a legend beside a chart of one series is drawn the same way.
+
 ## 0.14.0
 
 Long tables go on over the next slides. With `continueTables: true` the writer is asked for every row of a

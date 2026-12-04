@@ -216,7 +216,9 @@ for (const [name, deck] of Object.entries(documentDecks)) {
 const stackedDecks = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'stacked-0.12.0.json'), 'utf8')) as Record<string, DeckSpec>;
 const stackedHashes: Record<string, string> = {
   'stacked ltr': 'b5fd04889f372603',
-  'stacked rtl': '6e41f4a4118a2187',
+  // 0.14.1, a decision in docs/changelog.md: on a free slide the legend at the side of a chart that reads right
+  // to left stands a size and a fifth in from its frame's edge, and the plot after it (0.12.0: 6e41f4a4118a2187).
+  'stacked rtl': '93c60e38af422f8c',
 };
 
 for (const [name, deck] of Object.entries(stackedDecks)) {
@@ -269,7 +271,10 @@ for (const [name, deck] of Object.entries(timelineDecks)) {
 const comboDecks = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'combo-0.13.0.json'), 'utf8')) as Record<string, DeckSpec>;
 const comboHashes: Record<string, string> = {
   'combo ltr': 'f4c007caadfa9718',
-  'combo rtl': 'a89e25af5c84d6e5',
+  // 0.14.1, a decision in docs/changelog.md: right to left, a chart whose lines have an axis of their own has its
+  // legend under the plot, and a legend at the side on a free slide stands a size and a fifth in from its frame's
+  // edge (0.13.0: a89e25af5c84d6e5).
+  'combo rtl': '23bb386f8a059a5b',
 };
 
 for (const [name, deck] of Object.entries(comboDecks)) {
