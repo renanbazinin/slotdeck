@@ -1,3 +1,4 @@
+import { continuedDeck, goesOnAlready, toldBack, toldOn, withLongTables } from '../deck/continue.ts';
 import { DeckValidationError, validateDeck } from '../deck/validate.ts';
 import type { Issue } from '../deck/validate.ts';
 import { keptGaps, statedNumbers, unstatedChartValues, unstatedDetails } from '../deck/numbers.ts';
@@ -97,7 +98,7 @@ import {
   withoutColorCodes,
 } from './plan.ts';
 import type { PlanOptions, SlideTextFit } from './plan.ts';
-import { MOST_PHOTOS, freeKnown, freeLine, freeOnOffer, freeTurnedOff, freeWritePattern, kindsUsed, namesFree } from './free.ts';
+import { MOST_PHOTOS, freeKnown, freeLine, freeOnOffer, freeTurnedOff, freeWritePattern, kindsUsed, namesFree, tableGoingOn } from './free.ts';
 import { usedLayouts } from './layouts.ts';
 import { partOf } from './parts.ts';
 import {
@@ -509,8 +510,10 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
   const freeNamed = (namesFree(options.deckPatterns) || namesFree(deck.patterns)) && freeKnown(template);
   // Free slides are laid out and checked on the template as it was loaded.
   const loaded = template;
-  // The deck's own layouts are built onto the template, so its slides can be rewritten like any other.
+  // The deck's own layouts are built onto the template, so its slides can be rewritten like any
+  // other. Where long tables go on over more slides, a layout's table is written with every row.
   template = withLayouts(template, deck.layouts);
+  if (options.continueTables === true) template = withLongTables(template);
   const { manifest } = template;
   const measure = measurerFor(template);
   const layout = options.layout ?? 'strict';
@@ -1038,6 +1041,9 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
   const reshaped: number[] = [];
   // Free slides the plan had words for and on which nothing changed, with nothing to write.
   const idle: number[] = [];
+  // A slide from the document whose table went on over the slides after it already is written from
+  // the rows it has, not shown its text from the document: that text has the rows of those slides.
+  const goesOn = (entry: PlanEntry): boolean => options.continueTables === true && entry.from > 0 && goesOnAlready(deck, entry.from);
 
   /**
    * A slide that is a free slide after the change. One that was a free slide keeps the parts
@@ -1160,8 +1166,9 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
       const lengths = need === undefined ? undefined : besideAt >= 0 ? { [`b${besideAt + 1}Text`]: need } : freeLengths(shape.blocks, need);
       const names = new Set(Object.keys(lengths ?? {}));
       const planned = freeWritePattern(loaded, { direction, textScale }, { blocks: shape.blocks, arrange, base: before?.base, lengths, ...paragraphsFor(carry, names) }, context, skip, heldParts(shape));
-      // A chart or a table that is offered with what it holds is asked for at the size it has.
-      const written = 'reason' in planned ? planned : { ...planned, pattern: roomAsHeld(planned.pattern, current) };
+      // A chart or a table that is offered with what it holds is asked for at the size it has, and
+      // a table that is the slide's one part with every row, where tables go on over more slides.
+      const written = 'reason' in planned ? planned : { ...planned, pattern: tableGoingOn(roomAsHeld(planned.pattern, current), shape.blocks, options.continueTables === true) };
       return { shape, moved, carried, current, written, names };
     };
     let images = entry.images;
@@ -1233,7 +1240,7 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
     if (source) job.source = source;
     if (fill) job.filled = fill.slot;
     // The writer is shown the slide's text from the document, to write it, or its title, from it.
-    if (doc && entry.passages?.length) job.passage = { label: passageLabel(entry.passages), text: passageText(doc.passages, entry.passages) };
+    if (doc && entry.passages?.length && !goesOn(entry)) job.passage = { label: passageLabel(entry.passages), text: passageText(doc.passages, entry.passages) };
     if (Object.keys(current).length > 0) job.current = current;
     if (wordsOnly && before) job.asItWas = before;
     if (outright) {
@@ -1350,7 +1357,7 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
     };
     if (source) job.source = source;
     if (fill) job.filled = fill.slot;
-    if (doc && entry.passages?.length) job.passage = { label: passageLabel(entry.passages), text: passageText(doc.passages, entry.passages) };
+    if (doc && entry.passages?.length && !goesOn(entry)) job.passage = { label: passageLabel(entry.passages), text: passageText(doc.passages, entry.passages) };
     jobs.push(job);
   });
 
@@ -1406,20 +1413,31 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
     if (options.colors === undefined) return next;
     return recolored ? recolorSlides(next, storedColors(options.colors), recolored) : recolorDeck(next, options.colors);
   };
-  const result = (edited: DeckSpec, rewritten: number[], warnings: Issue[]): EditResult => ({
-    deck: edited,
-    summary: plan.summary,
-    rewritten,
-    ...(recolored ? { recolored } : {}),
-    warnings: [...warnings, ...notes],
-  });
+  const result = (edited: DeckSpec, rewritten: number[], warnings: Issue[]): EditResult => {
+    if (options.continueTables !== true) return { deck: edited, summary: plan.summary, rewritten, ...(recolored ? { recolored } : {}), warnings: [...warnings, ...notes] };
+    // Its long tables go on over the slides after them. Every slide of a table that was written, or
+    // that goes on now, is among those rewritten; what is said of a slide is said of its first.
+    const made = continuedDeck(loaded, edited);
+    const first = (slide: number) => made.first[slide - 1] ?? slide;
+    const partsOf = (slide: number) => made.from.flatMap((source, at) => (source === slide ? [at + 1] : []));
+    return {
+      deck: made.deck,
+      summary: plan.summary,
+      rewritten: [...new Set([...rewritten, ...made.tables.keys()].flatMap(partsOf))].sort((a, b) => a - b),
+      ...(recolored ? { recolored: recolored.flatMap(partsOf) } : {}),
+      warnings: [...toldOn([...warnings, ...notes], first), ...made.told],
+    };
+  };
 
   if (jobs.length === 0) {
     // Reordering and deleting need no writing. What the check says of the deck as a whole is still
     // passed on: a colour set with this edit that is no colour would otherwise go unsaid. So is
     // what it says of a free slide whose parts or arrangement code changed.
     const edited = assemble(new Map());
-    const whole = check(edited).filter((issue) => issue.severity === 'warning' && (issue.slide === undefined || reshaped.includes(issue.slide)));
+    // Where long tables go on, the deck is checked as it is made, as a deck that was written is.
+    const made = options.continueTables === true ? continuedDeck(loaded, edited) : undefined;
+    const found = made ? toldBack(check(made.deck), (slide) => made.from[slide - 1] ?? slide) : check(edited);
+    const whole = found.filter((issue) => issue.severity === 'warning' && (issue.slide === undefined || reshaped.includes(issue.slide)));
     return result(edited, reshaped, whole);
   }
 
@@ -1505,6 +1523,7 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
     measure,
     review: reviewWith(options),
     ...(told.length > 0 || keptChecks.length > 0 ? { notes: lengthNotes } : {}),
+    ...(options.continueTables === true ? { continued: (given: DeckSpec) => continuedDeck(loaded, given) } : {}),
     layout,
     maxRepairs: options.maxRepairs ?? 2,
     onRepair: (attempt, issues) => options.onProgress?.({ stage: 'repair', attempt, issues }),
@@ -1539,7 +1558,11 @@ export async function planEdit(template: Template, deck: DeckSpec, instruction: 
     return kept !== undefined && !kept.has(JSON.stringify(draft.deck.slides[(issue.slide as number) - 1]?.slots[issue.slot ?? '']));
   });
   const rewritten = [...jobs.map((job) => job.number).filter((number) => !same.has(number)), ...reshaped].sort((a, b) => a - b);
-  // The details of the slides written now, as their chart numbers.
-  const details = unstatedDetails(draft.deck, new Set(rewritten));
+  // The details of the slides written now, as their chart numbers: where long tables go on, found on
+  // the slides as they are made.
+  const madeNow = options.continueTables === true ? continuedDeck(loaded, draft.deck) : undefined;
+  const details = madeNow
+    ? toldBack(unstatedDetails(madeNow.deck, new Set(madeNow.from.flatMap((source, at) => (rewritten.includes(source) ? [at + 1] : [])))), (slide) => madeNow.from[slide - 1] ?? slide)
+    : unstatedDetails(draft.deck, new Set(rewritten));
   return result(draft.deck, rewritten, [...draft.issues.filter((issue) => !sent.has(issue)), ...unstated, ...details]);
 }

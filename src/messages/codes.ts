@@ -38,6 +38,8 @@ export interface IssueValues {
   'table-over-columns': { columns: number; most: number };
   'table-over-rows': { rows: number; most: number };
   'table-cell-long': { chars: number; most: number };
+  /** A table that goes on over the slides after its own (`continueTables`): its rows, and the slides it is on, its own counted. From 0.14.0. */
+  'table-continued': { rows: number; slides: number };
   'chart-over-categories': { categories: number; most: number };
   'chart-over-series': { series: number; most: number };
   /** `format` is the value as the deck gave it, in JSON. */
@@ -140,6 +142,7 @@ export const ISSUE_CODES: readonly IssueCode[] = [
   'table-over-columns',
   'table-over-rows',
   'table-cell-long',
+  'table-continued',
   'chart-over-categories',
   'chart-over-series',
   'chart-format-unknown',

@@ -1,4 +1,5 @@
 import { parseHex } from '../color/space.ts';
+import { continuedDeck, toldBack, toldOn, withLongTables } from '../deck/continue.ts';
 import { unstatedChartValues, unstatedDetails } from '../deck/numbers.ts';
 import { DeckValidationError } from '../deck/validate.ts';
 import type { Issue, LayoutMode } from '../deck/validate.ts';
@@ -22,7 +23,7 @@ import type { AssetDef, Catalog, CatalogContext, IconDef, ImageDensity, UsablePa
 import { withLayouts } from '../template/compose.ts';
 import { toldCounter } from '../template/told.ts';
 import type { PatternDesign } from '../template/compose.ts';
-import { FREE_CHANGE_RULE, FREE_OUTLINE_RULE, MOST_PARTS, calmTones, describeEntry, entryBlocks, freeKnown, freeLine, freeOnOffer, freeReading, freeTurnedOff, freeWritePattern, isFreeEntry, kindsUsed, namesFree, readShows, withFreePhotos } from './free.ts';
+import { FREE_CHANGE_RULE, FREE_OUTLINE_RULE, MOST_PARTS, calmTones, describeEntry, entryBlocks, freeKnown, freeLine, freeOnOffer, freeReading, freeTurnedOff, freeWritePattern, isFreeEntry, kindsUsed, namesFree, readShows, tableGoingOn, withFreePhotos } from './free.ts';
 import type { FreeReading } from './free.ts';
 import {
   DOCUMENT_CHANGE_RULES,
@@ -249,6 +250,17 @@ export interface PlanOptions {
    * written and changed all the same: the option decides only what a new slide is offered.
    */
   free?: boolean;
+  /**
+   * Whether a table longer than its slide holds goes on over the slides after it, as
+   * `continueTables` sets it (see "Long tables" in deck-format.md): the writer is asked for every
+   * row, up to 40 (`MOST_TABLE_ROWS`), and code shares the rows out over as many slides as hold
+   * them, the header row on each and "(cont.)" after the title of each later one. Such slides are
+   * slides of the deck, and come on top of a number of slides that was asked for; a warning
+   * (`table-continued`) says so on the table's first slide. It holds for a table of a layout and
+   * for a free slide whose one part is the table. Off unless `true`: a writer is then told the rows
+   * a slide holds, as before. From 0.14.0.
+   */
+  continueTables?: boolean;
   onProgress?: (event: PlanProgress) => void;
   signal?: AbortSignal;
 }
@@ -679,7 +691,8 @@ function planning(loaded: Template, brief: Brief, options: PlanOptions, stage: P
   // The brief is what the deck is about, in words. Anything else would reach the model as words nobody wrote.
   if (typeof brief?.prompt !== 'string') throw new PlanError('The brief has no prompt: "prompt" is the text of what the deck is about');
   const { layouts } = stage;
-  const template = withLayouts(loaded, layouts);
+  // Where long tables go on over more slides, a layout's table is written with every row.
+  const template = options.continueTables === true ? withLongTables(withLayouts(loaded, layouts)) : withLayouts(loaded, layouts);
   const { manifest } = template;
   const layout = options.layout ?? 'strict';
   const language = brief.language ?? manifest.language ?? 'en';
@@ -1956,7 +1969,8 @@ export async function writeDeck(loaded: Template, plan: DeckPlan, options: PlanO
         else fill = undefined;
       }
       // The frame it was planned on is kept with the slide, so that it stands on the same one later.
-      const pattern = fill ? written.pattern : asked(written.pattern, names);
+      // A table that is the slide's one part is asked for with every row, where tables go on.
+      const pattern = tableGoingOn(fill ? written.pattern : asked(written.pattern, names), blocks, options.continueTables === true);
       const job: WriteJob = { number, pattern, purpose: entry.purpose, free: { blocks, ...(entry.arrange ? { arrange: entry.arrange } : {}), base: written.base }, ...passage };
       if (fill) {
         job.carried = titled ? { [fill.slot]: fill.value, title: titled } : { [fill.slot]: fill.value };
@@ -2044,6 +2058,7 @@ export async function writeDeck(loaded: Template, plan: DeckPlan, options: PlanO
     measure: measurerFor(template),
     review: reviewWith(options),
     ...(told.length > 0 || kept.length > 0 ? { notes } : {}),
+    ...(options.continueTables === true ? { continued: (deck: DeckSpec) => continuedDeck(loaded, deck) } : {}),
     layout,
     maxRepairs: options.maxRepairs ?? 2,
     onRepair: (attempt, issues) => options.onProgress?.({ stage: 'repair', attempt, issues }),
@@ -2054,7 +2069,15 @@ export async function writeDeck(loaded: Template, plan: DeckPlan, options: PlanO
   const issues = draft.issues.filter((issue) => !sent.has(issue));
   const shortWritten = writtenUnder(draft.deck, told).map((under) => writtenShort(under, language));
   const keptLeft = doc ? keptWarnings(doc, kept, draft.deck) : [];
-  return { deck: draft.deck, warnings: [...issues, ...unstatedChartValues(template.manifest, draft.deck), ...unstatedDetails(draft.deck), ...short, ...keptLeft, ...shortWritten], outline: plan.slides };
+  // Where long tables go on over the slides after them, details are found on the slides as made.
+  const made = options.continueTables === true ? continuedDeck(loaded, draft.deck) : undefined;
+  const details = made ? toldBack(unstatedDetails(made.deck), (slide) => made.from[slide - 1] ?? slide) : unstatedDetails(draft.deck);
+  const warnings = [...issues, ...unstatedChartValues(template.manifest, draft.deck), ...details, ...short, ...keptLeft, ...shortWritten];
+  if (!made) return { deck: draft.deck, warnings, outline: plan.slides };
+  // What was found on a slide of the deck as made is said of that slide, and what else is said of a
+  // slide is said of the first slide it became.
+  const first = (slide: number) => made.first[slide - 1] ?? slide;
+  return { deck: made.deck, warnings: [...toldOn(warnings, first), ...made.told], outline: plan.slides };
 }
 
 /** Brief to deck spec in one go: {@link planOutline}, then {@link writeDeck}. */

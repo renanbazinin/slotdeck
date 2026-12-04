@@ -41,6 +41,7 @@ const tools = presentationTools({
   review,                                       // optional DeckReview: a second look at every draft (design-checks.md)
   free: true,                                   // optional: free slides, for content no layout shows; on unless false (see below)
   countSpacing: true,                           // optional: a layout's budget told with its template's spacing counted (generating.md); on unless false
+  continueTables: true,                         // optional, 0.14.0: a long table goes on over the slides after its own (see below); off unless true
   delivery: 'read',                             // optional, 0.7.0: decks read on their own, not presented: full sentences, no thank-you slide (generating.md)
   emphasis: false,                              // optional, 0.8.0: plain text only; left out, the writer may set a phrase in bold (deck-format.md)
   properties: { author: 'Studio' },             // optional, 0.7.0: what each file says of itself (rendering.md); set unless false
@@ -89,6 +90,22 @@ second for one of 35 layouts. It is remembered for the loaded template, so a sec
 the same `template` object costs nothing. An app that loads the template anew and builds the tools for every
 chat turn pays it on every turn, also on turns that call no tool: load the template once and keep it. With
 `free: false`, or a `patterns` list that does not name `free`, nothing is worked out.
+
+### Long tables
+
+From 0.14.0, with `continueTables: true`, a table longer than its slide holds goes on over the slides after its
+own, its header on each and "(cont.)" after the title of each later one (see "Long tables" in
+[deck-format.md](deck-format.md)). The person's rows are all kept, up to 40 for a table. Then:
+
+- `slide_count` says that only a long table adds slides to the number asked for, and that the warnings say so:
+  `table-continued`, on the table's first slide.
+- The chat model's system prompt has one more line (see "The chat model's system prompt"): `- A long table goes
+  on over the slides after its own by itself, its header on each, even where the user named a number of slides:
+  pass every row the user gave on, and leave none out yourself.`, after the line on charts without numbers.
+- The slides are slides of the presentation: `slides`, `previews`, `color_slides` and a person's "slide 4" all
+  count them.
+
+Without the option a table is written with the rows its slide holds, as before.
 
 ### Texts the person gave
 

@@ -40,6 +40,7 @@ export const EN: IssueCatalogue = {
   'table-over-columns': (v) => `the table has ${v.columns} columns; the slot fits ${v.most}`,
   'table-over-rows': (v) => `the table has ${v.rows === 1 ? '1 row' : `${v.rows} rows`}; the slot fits ${v.most}`,
   'table-cell-long': (v) => `a cell is ${v.chars} characters; cells fit about ${v.most}`,
+  'table-continued': (v) => `the table's ${v.rows} rows go on over ${v.slides} slides, this one and the ${v.slides === 2 ? 'next' : `next ${v.slides - 1}`}, with its header on each`,
   'chart-over-categories': (v) => `the chart has ${v.categories} categories; the slot fits ${v.most}`,
   'chart-over-series': (v) => `the chart has ${v.series} series; the slot fits ${v.most}`,
   'chart-format-unknown': (v) => `chart format ${v.format} is not known and is ignored; use "number" or "percent"`,

@@ -88,6 +88,12 @@ export interface PresentationToolsOptions {
    */
   free?: boolean;
   /**
+   * Whether a table longer than its slide holds goes on over the slides after it, as
+   * `continueTables` of `planDeck`: the person's rows are all kept, and such slides come on top of
+   * a number of slides they asked for, which the tools then say. Off unless `true`. From 0.14.0.
+   */
+  continueTables?: boolean;
+  /**
    * The only layouts the tools may use, by pattern id: the app's own list, as `patterns` of
    * `planOutline`. All four tools keep to it. A person may narrow it for one presentation (the
    * `layouts` argument, which then offers these ids alone) and cannot widen it.
@@ -249,6 +255,8 @@ const SLIDE_COUNT =
   'Leave it out when they name none: the planner then chooses the number. ';
 const SLIDE_COUNT_SMALLER = 'With it the presentation has exactly that many slides: long text is set smaller to fit, and no slide is added.';
 const SLIDE_COUNT_HOLDS = 'With it the presentation has exactly that many slides, and no slide is added: a slide holds what its layout holds, and the plan says in holds_words and note what is cut.';
+/** Where long tables go on over more slides (`continueTables`): the one way a presentation gets more slides than were asked for. */
+const SLIDE_COUNT_TABLES = ' Only a table longer than its slide holds adds slides: it goes on over the slides after its own, and the presentation\'s warnings say so.';
 const AS_ASKED = 'Do not split, shorten or sum up what the user asked for yourself: pass the number of slides and the amount of text as they said them. ';
 const AS_ASKED_SMALLER = 'The planner keeps them, setting long text smaller where it must, and the plan says so in text_pt and note. ';
 const AS_ASKED_HOLDS = 'The planner keeps them, and the plan says in holds_words and note where a slide holds less. ';
@@ -327,7 +335,7 @@ const FREE_LAYOUT_LINE = `- ${FREE_PATTERN}: A slide laid out by the software fr
  * tools were declared with: a line about several charts on one slide, or about texts named in
  * `documents`, is there only where the tools can do it.
  */
-export function toolInstructions(freeKinds: readonly FreeBlockKind[] | undefined, documents = false): string {
+export function toolInstructions(freeKinds: readonly FreeBlockKind[] | undefined, documents = false, tables = false): string {
   const several = severalOnOneSlide(freeKinds ?? []);
   const smaller = freeKinds?.includes('text') === true;
   const lines = [
@@ -343,6 +351,7 @@ export function toolInstructions(freeKinds: readonly FreeBlockKind[] | undefined
       ? [`- A slide can hold ${several.replace(/ on one slide$/, '')}, or any number of cards or figures. When the user asks for that ("all six charts on one slide"), pass the wish on in "instructions" in their words, with the number they said. Do not answer that the template has no such layout.`]
       : []),
     `- Every number a chart is to show must be in "topic". A chart the user gave no numbers for is left off the slide, and the result says so in "warnings": pass that on.`,
+    ...(tables ? [`- A long table goes on over the slides after its own by itself, its header on each, even where the user named a number of slides: pass every row the user gave on, and leave none out yourself.`] : []),
     `- A column or bar chart of several series can be stacked, as amounts or to 100%. When the user asks for that ("stack them", "as shares of the whole"), pass the wish on in their words.`,
     `- A column chart can draw a series as a line over the columns, such as a margin in percent over revenue. When the user asks for that ("the margin as a line"), pass the wish on in their words.`,
     `- Show the plan to the user and wait for their approval before you call ${TOOL_NAMES.create}.`,
@@ -352,7 +361,7 @@ export function toolInstructions(freeKinds: readonly FreeBlockKind[] | undefined
   return lines.join('\n');
 }
 
-function toolDefinitions(layouts: Array<Pick<PatternDef, 'id' | 'description'>>, colors: boolean, freeKinds: readonly FreeBlockKind[] | undefined, documents = false): ToolDefinition[] {
+function toolDefinitions(layouts: Array<Pick<PatternDef, 'id' | 'description'>>, colors: boolean, freeKinds: readonly FreeBlockKind[] | undefined, documents = false, tables = false): ToolDefinition[] {
   const free = freeKinds !== undefined;
   // Long text is set smaller only on a free slide of text: without one, a slide holds what its layout holds.
   const smaller = freeKinds?.includes('text') === true;
@@ -372,7 +381,7 @@ function toolDefinitions(layouts: Array<Pick<PatternDef, 'id' | 'description'>>,
         (documents ? ' When documents are named, a sentence or two on what the presentation is for is enough: the planner reads the documents themselves.' : ''),
     },
     // The planner chooses the number unless one comes with the call: it cannot take one from the topic.
-    slide_count: { type: 'integer', minimum: 1, maximum: MOST_SLIDES, description: SLIDE_COUNT + (smaller ? SLIDE_COUNT_SMALLER : SLIDE_COUNT_HOLDS) },
+    slide_count: { type: 'integer', minimum: 1, maximum: MOST_SLIDES, description: SLIDE_COUNT + (smaller ? SLIDE_COUNT_SMALLER : SLIDE_COUNT_HOLDS) + (tables ? SLIDE_COUNT_TABLES : '') },
     language: {
       type: 'string',
       description:
@@ -1077,8 +1086,8 @@ export function presentationTools(options: PresentationToolsOptions): Presentati
     }
     if (freeKinds) offered.add(FREE_PATTERN);
   }
-  const definitions = toolDefinitions(limitable, colorsOn, freeKinds, options.documents === true);
-  const instructions = toolInstructions(freeKinds, options.documents === true);
+  const definitions = toolDefinitions(limitable, colorsOn, freeKinds, options.documents === true, options.continueTables === true);
+  const instructions = toolInstructions(freeKinds, options.documents === true, options.continueTables === true);
 
   /**
    * The layouts a `layouts` argument names: `undefined` when it names none, an empty list when it
@@ -1109,6 +1118,7 @@ export function presentationTools(options: PresentationToolsOptions): Presentati
     if (review) plan.review = review;
     if (options.composeLayouts && tool === TOOL_NAMES.plan) plan.composeLayouts = options.composeLayouts;
     if (options.free !== undefined) plan.free = options.free;
+    if (options.continueTables === true) plan.continueTables = true;
     if (options.maxDocumentChars != null) plan.maxDocumentChars = most;
     if (options.onProgress) plan.onProgress = (event) => options.onProgress?.(event, tool);
     if (signal) plan.signal = signal;

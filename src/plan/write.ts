@@ -1,5 +1,7 @@
 // The part of planning that planDeck and planEdit share: asking the model for the content of
 // a set of slides, turning its answer into slide specs, and sending drafts back for repair.
+import { MOST_TABLE_ROWS, toldBack } from '../deck/continue.ts';
+import type { ContinuedDeck } from '../deck/continue.ts';
 import { validateDeck } from '../deck/validate.ts';
 import type { Issue, LayoutMode, ValidateOptions } from '../deck/validate.ts';
 import { FREE_PATTERN, columnsOf, isChartValue, isFreeSlide, isImageRef, isTableValue, stackRefusal, toParagraphs } from '../deck/spec.ts';
@@ -287,9 +289,29 @@ export interface WriteArgs {
    * a slide that was written. `round` is 0 for the first answer and counts the repairs after it.
    */
   notes?: ((deck: DeckSpec, issues: Issue[], round: number) => Issue[]) | undefined;
+  /**
+   * Where the caller sets a long table over more slides (`continueTables`): the deck as it will be
+   * made, and where each of its slides came from. A draft is then checked, and reviewed, as it will
+   * be made, and what is said of a later slide of a table is said of the slide it came from. A
+   * table over {@link MOST_TABLE_ROWS} rows is said to be, so that it is written shorter.
+   */
+  continued?: ((deck: DeckSpec) => ContinuedDeck) | undefined;
   layout: LayoutMode;
   maxRepairs: number;
   onRepair?: (attempt: number, issues: number) => void;
+}
+
+/**
+ * A deck as it will be made where its long tables are set over more slides
+ * (`WriteArgs.continued`), and how to tell what is said of that deck of the slides of this one.
+ */
+function asMade(deck: DeckSpec, continued: WriteArgs['continued']): { deck: DeckSpec; told: (issues: Issue[]) => Issue[]; over: Issue[] } {
+  const made = continued?.(deck);
+  if (!made || made.deck === deck) return { deck, told: (issues) => issues, over: [] };
+  const back = (slide: number) => made.from[slide - 1] ?? slide;
+  // A table longer than a writer is asked for goes back to be written shorter.
+  const over = [...made.tables].filter(([, table]) => table.rows > MOST_TABLE_ROWS).map(([slide, table]): Issue => ({ severity: 'warning', slide, slot: table.slot, ...said('table-over-rows', { rows: table.rows, most: MOST_TABLE_ROWS }) }));
+  return { deck: made.deck, told: (issues) => toldBack(issues, back), over };
 }
 
 /**
@@ -728,13 +750,18 @@ export async function writeSlides(args: WriteArgs): Promise<{ deck: DeckSpec; is
   }
   const numbers = new Set(asking.map((job) => job.number));
 
-  const check = (deck: DeckSpec): Issue[] => {
+  const checkMade = (deck: DeckSpec): Issue[] => {
     const options: ValidateOptions = { layout: args.layout, assets: knownAssets(deck, context) };
     // With the template a free slide is laid out and its text checked. The check then measures
     // with the fonts of the template as this deck builds it, as rendering will.
     if (args.template && deck.slides.some(isFreeSlide)) return validateDeck(args.template, deck, options);
     if (args.measure) options.measure = args.measure;
     return validateDeck(args.manifest, deck, options);
+  };
+  // A deck whose long tables go on over more slides is checked as it will be made.
+  const check = (deck: DeckSpec): Issue[] => {
+    const made = asMade(deck, args.continued);
+    return [...made.told(checkMade(made.deck)), ...made.over];
   };
 
   const off = new Map<number, TakenOff>();
@@ -765,8 +792,12 @@ export async function writeSlides(args: WriteArgs): Promise<{ deck: DeckSpec; is
       if (draft && isFreeJob(job)) issues.push(...freeNotes(job, draft, issues, context));
     }
     if (args.notes) issues.push(...args.notes(deck, issues, round));
-    // A draft with errors cannot be rendered, so there is nothing yet for a review to look at.
-    if (args.review && !issues.some((issue) => issue.severity === 'error')) issues.push(...(await args.review(deck)));
+    // A draft with errors cannot be rendered, so there is nothing yet for a review to look at. One
+    // whose long tables go on over more slides is looked at as it will be made.
+    if (args.review && !issues.some((issue) => issue.severity === 'error')) {
+      const made = asMade(deck, args.continued);
+      issues.push(...made.told(await args.review(made.deck)));
+    }
     return { deck, issues, drafts };
   };
   // Only slides that were just written can be fixed by asking again. A problem is told under the

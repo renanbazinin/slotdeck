@@ -67,6 +67,22 @@ function validateDeck(target: Template | TemplateManifest, deck: DeckSpec, optio
 
 Checks a deck with the renderer's own rules, against a loaded template, or a manifest alone.
 
+### `continueTables`, `MOST_TABLE_ROWS`
+
+```ts
+function continueTables(target: Template | TemplateManifest, deck: DeckSpec): DeckSpec;
+const MOST_TABLE_ROWS: number; // 40
+```
+
+From 0.14.0. The deck with each table that runs past what its slide holds set over that slide and the slides
+after it: the rows shared out as evenly as they go over as few slides as hold them, the header row on each, and
+the title of each later slide ending in "(cont.)" ("(המשך)" in a deck in Hebrew read from the right). A
+layout's slide holds the rows of its table slot's `maxRows`; a free slide whose one part is the table holds the
+rows it reads well with, worked out with the template (given only a manifest, such a slide stays as it is).
+Synchronous, no model; the deck given is not changed, and one without a long table comes back as it is. The
+planner does this itself with `continueTables: true` (see `PlanOptions`), writing a table with up to
+`MOST_TABLE_ROWS` rows. See "Long tables" in [deck-format.md](deck-format.md).
+
 ### `extractAssets`
 
 ```ts
@@ -279,6 +295,7 @@ in JSON.
 | `table-over-columns` | `columns`, `most` | A table over the slot's columns. |
 | `table-over-rows` | `rows`, `most` | A table over the slot's rows. |
 | `table-cell-long` | `chars`, `most` | A table cell over what a cell holds. |
+| `table-continued` | `rows`, `slides` | From 0.14.0, with `continueTables`: a table that goes on over the slides after its own, said on its first slide; `slides` counts its own. |
 | `chart-over-categories` | `categories`, `most` | A chart over the slot's categories. |
 | `chart-over-series` | `series`, `most` | A chart over the slot's series. |
 | `chart-format-unknown` | `format` | A chart format that is not `number` or `percent`. |
@@ -621,6 +638,7 @@ interface PlanOptions {
   composeLayouts?: number; // up to this many new layouts for the deck, in the template's own look; off (0) by default
   free?: boolean; // whether a slide may be a free slide, laid out by the software from the parts the plan names; on unless false
   countSpacing?: boolean; // a writer of a layout's slot of paragraphs is told what its box holds, the template's spacing counted; on unless false
+  continueTables?: boolean; // from 0.14.0: a long table is written whole (up to MOST_TABLE_ROWS rows) and goes on over the slides after its own; off unless true
   onProgress?: (event: PlanProgress) => void;
   signal?: AbortSignal;
 }
@@ -940,6 +958,7 @@ interface PresentationToolsOptions {
   composeLayouts?: number; // new layouts for a new plan, as for planOutline; none while free slides are on offer
   free?: boolean; // whether a slide may be a free slide, as `free` of PlanOptions; on unless false
   countSpacing?: boolean; // as `countSpacing` of PlanOptions; on unless false
+  continueTables?: boolean; // from 0.14.0: as `continueTables` of PlanOptions; the tools then say that a long table adds slides; off unless true
   patterns?: string[]; // the only layouts the tools may use: the app's own list; a person may narrow it, not widen it
   colors?: boolean; // whether a person may ask for another colour; false leaves accent_color and color_slides out
   thumbnail?: (patternId: string) => string | undefined;

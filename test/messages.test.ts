@@ -52,6 +52,7 @@ const SAMPLES: { [C in IssueCode]: IssueValues[C] } = {
   'table-over-columns': { columns: 6, most: 5 },
   'table-over-rows': { rows: 12, most: 8 },
   'table-cell-long': { chars: 40, most: 22 },
+  'table-continued': { rows: 12, slides: 3 },
   'chart-over-categories': { categories: 12, most: 8 },
   'chart-over-series': { series: 4, most: 3 },
   'chart-format-unknown': { format: '"currency"' },
