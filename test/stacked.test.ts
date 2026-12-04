@@ -161,6 +161,14 @@ test('on a chart slot, shares a stack shows keep their decimals, and a chart sid
   assert.ok(build(shares).includes('<c:formatCode>0"%"</c:formatCode>') && !build(shares).includes('0.0'));
 });
 
+test('deck-format.md says the decimals of the parts of a stack as the chart writes them: one number of decimals for the chart', () => {
+  const shares: ChartValue = { type: 'column', categories: ['2024', '2025'], format: 'percent', stack: 'percent', series: [{ name: 'Web', values: [52, 55.5] }, { name: 'App', values: [48, 44.5] }] };
+  const labels = (xml: string) => [...xml.matchAll(/<c:ser>(?:(?!<\/c:ser>).)*?<c:dLbls>(?:(?!<\/c:dLbls>).)*?<c:numFmt formatCode="([^"]*)"/g)].map((found) => found[1]);
+  // Beside 55.5%, a share of 52 is written 52.0%: every part of the chart has one decimal.
+  assert.deepEqual(labels(build(shares)), ['0.0&quot;%&quot;', '0.0&quot;%&quot;']);
+  assert.ok(readFileSync(join(root, 'docs', 'deck-format.md'), 'utf8').replace(/\s+/g, ' ').includes('beside 55.5%, a share of 52 reads 52.0%'), 'deck-format.md says how a share of 52 reads beside 55.5%');
+});
+
 test('on a chart slot, names that do not lie flat under the columns, and a legend over several lines, leave a stack without numbers where they would not fit', () => {
   const frame = { width: 504, height: 329 };
   const numbered = (xml: string) => xml.includes('<c:showVal val="1"/>');
@@ -398,6 +406,45 @@ test('small stacked charts keep their value axis, which says their totals, and s
     const xml = strFromU8(unzipSync(file)[`ppt/charts/chart${number}.xml`] as Uint8Array);
     assert.ok(/Stacked"\/>|stacked"\/>/.test(xml) && !xml.includes('<c:showVal val="1"/>'), `chart ${number}`);
     assert.ok(axisOf(xml, 'valAx').includes('<c:delete val="0"/>') && axisOf(xml, 'valAx').includes('<c:majorUnit '), `chart ${number} has its axis`);
+  }
+});
+
+test('four small charts in a row that read right to left are the row left to right mirrored, and a legend of their own stands clear of the labels beside it', () => {
+  const years = ['2023', '2024', '2025'];
+  const charts = (names: string[][]): ChartValue[] => names.map((pair, at) => ({ type: 'column', categories: years, series: pair.map((name, k) => ({ name, values: [40 + 5 * at + k, 55 + k, 70 - k] })), stack: 'sum' }));
+  /** Each chart of the slide, with the width of its frame in points and the size of its text. */
+  const drawn = (list: ChartValue[], rtl: boolean) => {
+    const deck: DeckSpec = {
+      version: 1,
+      fields: { organizationDepartment: 'Riverbend' },
+      ...(rtl ? { direction: 'rtl' as const, chartDirection: 'rtl' as const, language: 'he' } : {}),
+      slides: [{ pattern: 'free', blocks: ['chart', 'chart', 'chart', 'chart'], arrange: { columns: 4 }, slots: { title: 'Accounts', ...Object.fromEntries(list.map((chart, at) => [`b${at + 1}Chart`, chart])) } }],
+    };
+    const { pptx: file, warnings } = renderDeck(demo, deck, { layout: 'adaptive' });
+    assert.deepEqual(warnings, []);
+    const parts = unzipSync(file);
+    const slideXml = strFromU8(parts['ppt/slides/slide1.xml'] as Uint8Array);
+    const rels = strFromU8(parts['ppt/slides/_rels/slide1.xml.rels'] as Uint8Array);
+    const widths = new Map([...slideXml.matchAll(/<p:graphicFrame\b(?:(?!<\/p:graphicFrame>).)*?<a:ext cx="(\d+)"(?:(?!<\/p:graphicFrame>).)*?r:id="(\w+)"/g)].map((found) => [new RegExp(`Id="${found[2]}"[^>]*Target="../charts/(chart\\d+).xml"`).exec(rels)?.[1], Number(found[1]) / 12700]));
+    return list.map((_, at) => {
+      const xml = strFromU8(parts[`ppt/charts/chart${at + 1}.xml`] as Uint8Array);
+      const of = (name: string) => Number(new RegExp(`<c:plotArea><c:layout><c:manualLayout>(?:(?!</c:manualLayout>).)*<c:${name} val="([\\d.]+)"/>`).exec(xml)?.[1]);
+      const legend = /<c:legend><c:legendPos val="l"\/><c:layout><c:manualLayout><c:xMode val="edge"\/><c:yMode val="edge"\/><c:x val="([\d.]+)"\//.exec(xml)?.[1];
+      return { plot: { x: of('x'), w: of('w') }, legend: legend === undefined ? undefined : Number(legend), width: widths.get(`chart${at + 1}`) ?? 0, size: Number(/<\/c:chart><c:spPr>.*?<a:defRPr sz="(\d+)"/.exec(xml)?.[1]) / 100 };
+    });
+  };
+  // With one legend for the slide each chart has none: right to left its value labels face the plot of the chart beside it, as left to right.
+  const alike = charts(Array.from({ length: 4 }, () => ['App', 'Branch']));
+  const [ltr, rtl] = [drawn(alike, false), drawn(alike, true)];
+  for (const [at, chart] of rtl.entries()) {
+    const plain = ltr[at] as (typeof ltr)[number];
+    assert.ok(chart.legend === undefined && Math.abs(chart.plot.x - (1 - plain.plot.x - plain.plot.w)) < 2e-3 && Math.abs(chart.plot.w - plain.plot.w) < 2e-3, JSON.stringify([plain, chart]));
+  }
+  // Each with a legend of its own, the legend stands at the frame's left edge, where the chart to its left
+  // has its value labels: a size of its text and a fifth from it. Each plot is still counted.
+  for (const chart of drawn(charts([['App', 'Branch'], ['Web', 'Desk'], ['Loans', 'Deposits'], ['Fees', 'Interest']]), true)) {
+    assert.ok(chart.width > 150 && chart.size > 0 && chart.plot.w >= 0.3, JSON.stringify(chart));
+    assert.ok(chart.legend !== undefined && chart.legend * chart.width >= 1.2 * chart.size - 0.05, JSON.stringify(chart));
   }
 });
 

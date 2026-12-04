@@ -125,7 +125,6 @@ test('a combo that reads right to left runs both category axes from the right, w
   for (const axis of [first, second]) assert.ok(axis?.includes('<c:orientation val="maxMin"/>'), String(axis));
   const [columns, lines] = all(xml, 'valAx');
   assert.ok(columns?.includes('<c:axPos val="r"/>') && lines?.includes('<c:axPos val="l"/>') && lines.includes('<c:crosses val="max"/>'));
-  assert.ok(xml.includes('<c:legendPos val="l"/>'));
 });
 
 test('a series "as" a line is kept where the deck states it, and one that is not drawn is told by a warning with a code', () => {
@@ -183,10 +182,9 @@ test('on a free slide a combo shows no numbers, keeps room for the lines\' axis 
   // The lines' axis takes room at the right of the plot, or at its left right to left.
   const [ownPlot, sharedPlot] = [plotOf(own ?? ''), plotOf(shared ?? '')];
   assert.ok(1 - ownPlot.x - ownPlot.w > 1 - sharedPlot.x - sharedPlot.w + 0.02, JSON.stringify([ownPlot, sharedPlot]));
-  const rtl = { direction: 'rtl', chartDirection: 'rtl', language: 'he' } as const;
-  const [ownRtl] = freeCharts({ b1Chart: marginOver }, rtl);
-  const [sharedRtl] = freeCharts({ b1Chart: sameUnit }, rtl);
-  assert.ok(plotOf(ownRtl ?? '').x > plotOf(sharedRtl ?? '').x + 0.02, JSON.stringify([plotOf(ownRtl ?? ''), plotOf(sharedRtl ?? '')]));
+  // Right to left the plot is mirrored: the room the lines' axis took at the right is at the left.
+  const [ownRtl] = freeCharts({ b1Chart: marginOver }, { direction: 'rtl', chartDirection: 'rtl', language: 'he' });
+  assert.ok(Math.abs(plotOf(ownRtl ?? '').x - (1 - ownPlot.x - ownPlot.w)) < 2e-3, JSON.stringify([ownPlot, plotOf(ownRtl ?? '')]));
   // The lines' axis has as many steps as the columns', each a round amount: its labels stand on their gridlines.
   const scale = (axis: string) => ['min', 'max', 'majorUnit'].map((name) => Number(new RegExp(`<c:${name} val="([\\d.-]+)"/>`).exec(axis)?.[1] ?? 0));
   const [columns, lines] = all(own ?? '', 'valAx').map(scale) as [number[], number[]];
@@ -196,6 +194,39 @@ test('on a free slide a combo shows no numbers, keeps room for the lines\' axis 
   const stack = { ...target, series: [{ name: 'Members', values: [120, 150, 180, 240] }, { name: 'Day passes', values: [80, 90, 60, 110] }, { name: 'Target', values: [180, 220, 260, 400], as: 'line' as const }], stack: 'sum' as const };
   const [stacked] = freeCharts({ b1Chart: stack });
   assert.ok(scale(all(stacked ?? '', 'valAx')[0] ?? '')[1] as number >= 400 && stacked?.includes('<c:grouping val="stacked"/>'));
+});
+
+test('a combo that reads right to left with a value axis at each side has its legend under the plot, as left to right', () => {
+  // On a chart slot PowerPoint lays the chart out: a legend at the left stood a few points from the labels of the lines' axis.
+  assert.ok(build(marginOver, { mirrored: true, language: 'he' }, 'rtl').includes('<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>'));
+  // Lines on the columns' axis leave the left free: their legend stands there upright, as before.
+  assert.ok(build(target, { mirrored: true, language: 'he' }, 'rtl').includes('<c:legendPos val="l"/>'));
+  // On a free slide it stands on the line kept for it under the plot, as left to right, where it stood at the frame's edge.
+  const legendOf = (xml: string) => /<c:legend><c:legendPos val="(\w)"\/><c:layout><c:manualLayout><c:xMode val="edge"\/><c:yMode val="edge"\/><c:x val="[\d.]+"\/><c:y val="([\d.]+)"\/>/.exec(xml)?.slice(1);
+  const [ltr] = freeCharts({ b1Chart: marginOver });
+  const [rtl] = freeCharts({ b1Chart: marginOver }, { direction: 'rtl', chartDirection: 'rtl', language: 'he' });
+  assert.deepEqual(legendOf(rtl ?? ''), legendOf(ltr ?? ''));
+  assert.equal(legendOf(rtl ?? '')?.[0], 'b');
+});
+
+test('right to left, a combo with an axis of its own beside a chart with a legend at its side: the plots end a size and a half apart (Known in 0.14.1)', () => {
+  const bottom = (xml: string) => ['y', 'h'].reduce((sum, name) => sum + Number(new RegExp(`<c:plotArea><c:layout><c:manualLayout>(?:(?!</c:manualLayout>).)*<c:${name} val="([\\d.]+)"/>`).exec(xml)?.[1]), 0);
+  const legendPos = (xml: string) => /<c:legendPos val="(\w)"\/>/.exec(xml)?.[1];
+  const rtl = { direction: 'rtl', chartDirection: 'rtl', language: 'he' } as const;
+  // Left to right both legends stand under the plots, which end level.
+  const [comboLtr, ridersLtr] = freeCharts({ b1Chart: marginOver, b2Chart: riders });
+  assert.ok(legendPos(comboLtr ?? '') === 'b' && legendPos(ridersLtr ?? '') === 'b' && Math.abs(bottom(comboLtr ?? '') - bottom(ridersLtr ?? '')) < 1e-3);
+  // Right to left the combo's legend is under its plot and the other's at its side: that plot keeps no line under it for one.
+  const [combo, plain] = freeCharts({ b1Chart: marginOver, b2Chart: riders }, rtl);
+  assert.ok(legendPos(combo ?? '') === 'b' && legendPos(plain ?? '') === 'l');
+  // The two frames are one height: 1.7 and 1.9 sizes under the one plot, 2.1 under the other (plotMargins).
+  const deck: DeckSpec = { version: 1, fields: { organizationDepartment: 'Riverbend' }, ...rtl, slides: [{ pattern: 'free', blocks: ['chart', 'chart'], slots: { title: 'Rides', b1Chart: marginOver, b2Chart: riders } }] };
+  const slideXml = strFromU8(unzipSync(renderDeck(demo, deck, { layout: 'adaptive' }).pptx)['ppt/slides/slide1.xml'] as Uint8Array);
+  const heights = [...slideXml.matchAll(/<p:graphicFrame\b(?:(?!<\/p:graphicFrame>).)*?<a:ext cx="\d+" cy="(\d+)"/g)].map((found) => Number(found[1]) / 12700);
+  const size = Number(/<\/c:chart><c:spPr>.*?<a:defRPr sz="(\d+)"/.exec(combo ?? '')?.[1]) / 100;
+  assert.ok(heights.length === 2 && heights[0] === heights[1] && size > 0, JSON.stringify({ heights, size }));
+  const step = (bottom(plain ?? '') - bottom(combo ?? '')) * (heights[0] as number);
+  assert.ok(Math.abs(step - 1.5 * size) < 0.1, `the plots end ${step} pt apart, at ${size} pt`);
 });
 
 test('on a free slide lines on the other side of nothing than the columns stand inside an axis of their own', () => {

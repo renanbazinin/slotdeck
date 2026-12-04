@@ -417,6 +417,40 @@ test('a chart that reads right to left starts at the right, and is told so by th
   assert.ok(mirroredIn(renderDeck(template(), { ...deckOf(slide(column)), direction: 'ltr', chartDirection: 'rtl' }).pptx), 'whatever its text reads');
 });
 
+test('a legend at the side of a chart that reads right to left stands clear of the frame\'s edge, where a chart beside it has its value labels', () => {
+  const slot = chartManifest().patterns.at(-1)?.slots[1] as Parameters<typeof buildChartXml>[1];
+  const pair: ChartValue = { ...column, series: [...column.series, { name: 'Returns', values: [4, 3, 6] }] };
+  const xml = buildChartXml(pair, { ...slot, drawn: { width: 300, height: 200, axis: { max: 100, step: 25 } } }, 'rId1', 'rtl', { mirrored: true });
+  const legendX = Number(/<c:legend><c:legendPos val="l"\/><c:layout><c:manualLayout><c:xMode val="edge"\/><c:yMode val="edge"\/><c:x val="([\d.]+)"\//.exec(xml)?.[1]) * 300;
+  const plotX = Number(/<c:plotArea><c:layout><c:manualLayout><c:layoutTarget val="inner"\/><c:xMode val="edge"\/><c:yMode val="edge"\/><c:x val="([\d.]+)"\//.exec(xml)?.[1]) * 300;
+  // A size of its text (9 pt) and a fifth in from the edge: a mirrored chart to its left has its value labels up to there.
+  assert.ok(Math.abs(legendX - 1.2 * 9) < 0.1, `legend at ${legendX} pt`);
+  // The plot after the legend as wide as counted (a key and "Adoptions", 62.1 pt), its air, and the plot's own.
+  assert.ok(Math.abs(plotX - (1.2 * 9 + 62.1 + 0.4 * 9 + 0.5 * 9)) < 0.1, `plot at ${plotX} pt`);
+});
+
+test('a legend at the side of a chart that reads right to left takes no more room than leaves its plot counted', () => {
+  const slot = chartManifest().patterns.at(-1)?.slots[1] as Parameters<typeof buildChartXml>[1];
+  const pair: ChartValue = { ...column, series: [...column.series, { name: 'Returns', values: [4, 3, 6] }] };
+  const drawnAt = (width: number) => {
+    const xml = buildChartXml(pair, { ...slot, drawn: { width, height: 200, axis: { max: 100, step: 25 } } }, 'rId1', 'rtl', { mirrored: true });
+    const plot = /<c:plotArea><c:layout><c:manualLayout><c:layoutTarget val="inner"\/><c:xMode val="edge"\/><c:yMode val="edge"\/><c:x val="([\d.]+)"\/><c:y val="[\d.]+"\/><c:w val="([\d.]+)"\//.exec(xml);
+    const legend = /<c:legend><c:legendPos val="l"\/><c:layout><c:manualLayout><c:xMode val="edge"\/><c:yMode val="edge"\/><c:x val="([\d.]+)"\//.exec(xml)?.[1];
+    return { plot: plot ? { x: Number(plot[1]) * width, w: Number(plot[2]) * width } : undefined, legend: legend === undefined ? undefined : Number(legend) * width };
+  };
+  // In a wide frame the legend stands a size and a fifth in; the room around the plot is then the same at any width.
+  const wide = drawnAt(400);
+  const around = (wide.plot?.x ?? 0) - 9 + (400 - (wide.plot?.x ?? 0) - (wide.plot?.w ?? 0));
+  // The narrowest frame whose plot 0.14.0 counted, with the legend a fifth in: its plot is counted still, and
+  // the legend stands as far in as the plot leaves, past a fifth and short of a size and a fifth.
+  const narrow = Math.ceil(around / 0.7 + 0.5);
+  const kept = drawnAt(narrow);
+  assert.ok(kept.plot && kept.plot.w >= 0.3 * narrow - 0.05, JSON.stringify({ narrow, kept }));
+  assert.ok(kept.legend !== undefined && kept.legend > 0.2 * 9 && kept.legend < 1.2 * 9, JSON.stringify({ narrow, kept }));
+  // Narrower than that the plot is left to PowerPoint, as in 0.14.0.
+  assert.equal(drawnAt(Math.floor(around / 0.7 - 0.5)).plot, undefined);
+});
+
 test('a chart is marked with the language of its names: Hebrew names in a deck that reads right to left are Hebrew', () => {
   const slot = chartManifest().patterns.at(-1)?.slots[1] as Parameters<typeof buildChartXml>[1];
   const hebrew: ChartValue = { type: 'column', categories: ['רבעון 1', 'רבעון 2'], series: [{ name: 'הכנסות (מיליונים)', values: [3, 4] }] };
