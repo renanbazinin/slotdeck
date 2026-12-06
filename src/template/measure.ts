@@ -158,11 +158,17 @@ export function inFrameBand(box: { x: number; y: number; w: number; h: number })
 }
 
 export interface FrameFacts {
-  /** On how many slides something must sit in the same place to count as part of the frame. */
+  /** On how many slides something must sit in the same place to count as part of the frame. `Infinity` for a deck of one or two slides, which has none. */
   often: number;
+  /**
+   * The deck has three to five slides: too few to take whatever repeats for its frame, so only
+   * what repeats in the margins is (see {@link frameFacts}). From 0.11.0; before, such a deck had
+   * no frame but its page numbers and footers.
+   */
+  short: boolean;
   /** A logo, rule, page number or other element that repeats across slides. */
   isFrame(shape: ShapeInfo): boolean;
-  /** Texts that appear on many slides, wherever they sit: a deck's own text, or a sample the template repeats. */
+  /** Texts that appear on many slides, wherever they sit: a deck's own text, or a sample the template repeats. In a short deck, only those that repeat in the margins. */
   repeatedTexts: string[];
   /**
    * The repeated texts that sit in the frame (see {@link inFrameBand}) on most of the slides that
@@ -175,29 +181,44 @@ export interface FrameFacts {
 }
 
 /**
- * Whatever sits in the same place on many slides is part of the frame, not content. A short deck
- * gives too little evidence of what repeats, so nothing is treated as frame there.
+ * Whatever sits in the same place on many slides is part of the frame, not content: in a deck of
+ * six slides or more, on three of them and on three in ten.
+ *
+ * A deck of three to five slides gives less evidence, and is held to more (from 0.11.0): a shape
+ * or a picture is part of the frame where it sits in the same place **in the margins** (the band
+ * of the header or the footer, or a side margin) on every slide but two, and on two at least: the
+ * logo in the corner of every content slide, whatever the cover shows. A text is one of the deck's
+ * own where it repeats there in the same way and is not the largest text of any slide that shows
+ * it: a footer or a label over a title, never the title itself, though its sample be the same on
+ * every slide. What repeats in the middle of such a deck is content, as before. A deck of one or
+ * two slides has no frame but its page numbers and footers.
  */
 export function frameFacts(info: TemplateInfo): FrameFacts {
   const total = info.slides.length;
-  const often = total >= 6 ? Math.max(3, Math.ceil(total * 0.3)) : Infinity;
+  const short = total >= 3 && total < 6;
+  const often = total >= 6 ? Math.max(3, Math.ceil(total * 0.3)) : short ? Math.max(2, total - 2) : Infinity;
   const placeOf = (shape: ShapeInfo) => `${shape.kind}|${pct(shape.box.x)}|${pct(shape.box.y)}|${pct(shape.box.w)}|${pct(shape.box.h)}|${shape.image?.part ?? ''}`;
+  const sizeOf = (shape: ShapeInfo) => shape.fontSizes?.[0] ?? info.defaultFontSize;
+  /** In a short deck: a shape that has a place, in the margins. A placeholder that is empty has none, and is nothing a slide shows. */
+  const inMargin = (shape: ShapeInfo) => (shape.box.w > 0 || shape.box.h > 0) && inFrameBand(shape.box);
   const places = new Map<string, number>();
   const texts = new Map<string, number>();
   const framed = new Map<string, number>();
   for (const slide of info.slides) {
-    for (const key of new Set(slide.shapes.filter((shape) => shape.kind !== 'text').map(placeOf))) places.set(key, (places.get(key) ?? 0) + 1);
+    for (const key of new Set(slide.shapes.filter((shape) => shape.kind !== 'text' && (!short || inMargin(shape))).map(placeOf))) places.set(key, (places.get(key) ?? 0) + 1);
     const shown = slide.shapes.filter((shape) => shape.kind === 'text' && !isFramePlaceholder(shape));
     for (const text of new Set(shown.map(shapeText))) {
       if (text) texts.set(text, (texts.get(text) ?? 0) + 1);
     }
-    for (const text of new Set(shown.filter((shape) => inFrameBand(shape.box)).map(shapeText))) {
+    const largest = shown.reduce((most, shape) => Math.max(most, sizeOf(shape)), 0);
+    for (const text of new Set(shown.filter((shape) => (short ? inMargin(shape) && sizeOf(shape) < largest : inFrameBand(shape.box))).map(shapeText))) {
       if (text) framed.set(text, (framed.get(text) ?? 0) + 1);
     }
   }
-  const repeatedTexts = [...texts].filter(([, count]) => count >= often).map(([text]) => text);
+  const repeatedTexts = [...(short ? framed : texts)].filter(([, count]) => count >= often).map(([text]) => text);
   return {
     often,
+    short,
     isFrame: (shape) => isFramePlaceholder(shape) || (shape.kind !== 'text' && (places.get(placeOf(shape)) ?? 0) >= often),
     repeatedTexts,
     fieldTexts: repeatedTexts.filter((text) => (framed.get(text) ?? 0) * 2 > (texts.get(text) ?? 0)),

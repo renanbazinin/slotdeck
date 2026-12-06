@@ -10,10 +10,9 @@ import { pageColor, paletteOf, schemeOf } from '../color/recolor.ts';
 import { freeKitOrReason } from '../free/kit.ts';
 import { PptxPackage } from '../pptx/package.ts';
 import { parseXml, rootElement } from '../pptx/xml.ts';
-import { TextStyles } from '../text/styles.ts';
 import { drawnBoxes } from './drawn.ts';
 import { inspectTemplate } from './inspect.ts';
-import type { Box, ShapeInfo, SlideInfo, TemplateInfo } from './inspect.ts';
+import type { Box, ShapeInfo, SlideInfo } from './inspect.ts';
 import type { Direction, PatternDef, SlotDef, TemplateManifest } from './manifest.ts';
 import { frameFacts, inFrameBand, isFramePlaceholder, isPictogram, shapeText, slotFromShape } from './measure.ts';
 
@@ -54,7 +53,6 @@ export interface StyleManifest {
 const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
 const bottom = (box: Box) => box.y + box.h;
 const right = (box: Box) => box.x + box.w;
-const round = (value: number) => Math.round(value * 10000) / 10000;
 
 /** A short figure: digits with their signs and units, and no words. */
 const FIGURE = /^[\s\d.,:%+\-−–/$€₪£xXKMBkmb°]+$/;
@@ -76,26 +74,11 @@ const FIGURE = /^[\s\d.,:%+\-−–/$€₪£xXKMBkmb°]+$/;
  */
 export function styleManifest(pptx: Uint8Array | PptxPackage, options: StyleManifestOptions = {}): StyleManifest {
   const pkg = pptx instanceof PptxPackage ? pptx : PptxPackage.load(pptx);
-  const read = inspectTemplate(pkg);
-  const styles = new TextStyles(pkg);
-  const notes: string[] = [];
-
   // A placeholder that states no place and no size of text takes them from its layout and its
-  // master: it is seen here where it stands and at the size it is set, as a text box is.
-  let inherits = 0;
-  const seen = (slide: SlideInfo, shape: ShapeInfo): ShapeInfo => {
-    if (shape.kind !== 'text' || shape.placeholder === undefined) return shape;
-    let box = shape.box;
-    if (!(box.w > 0 || box.h > 0)) {
-      const from = styles.inheritedBox(slide.number, shape.id);
-      if (from && from.cx > 0 && from.cy > 0) box = { x: round(from.x / read.slideWidth), y: round(from.y / read.slideHeight), w: round(from.cx / read.slideWidth), h: round(from.cy / read.slideHeight) };
-    }
-    const size = shape.fontSizes?.length ? undefined : styles.frame(slide.number, shape.id)?.paragraphs[0]?.run.size;
-    if (box === shape.box && size === undefined) return shape;
-    inherits++;
-    return { ...shape, box, ...(size === undefined ? {} : { fontSizes: [Math.round(size * 2) / 2] }) };
-  };
-  const info: TemplateInfo = { ...read, slides: read.slides.map((slide) => ({ ...slide, shapes: slide.shapes.map((shape) => seen(slide, shape)) })) };
+  // master: it is read where it stands and at the size it is set, as a text box is (`ShapeInfo.inherits`).
+  const info = inspectTemplate(pkg);
+  const notes: string[] = [];
+  const inherits = info.slides.reduce((sum, slide) => sum + slide.shapes.filter((shape) => shape.inherits !== undefined).length, 0);
   const frame = frameFacts(info);
   const placeOf = (_slide: SlideInfo, shape: ShapeInfo): Box => shape.box;
 
@@ -342,7 +325,8 @@ export function styleManifest(pptx: Uint8Array | PptxPackage, options: StyleMani
   }
   notes.push(`${patterns.length} of ${info.slides.length} slides were read; running text is set at ${bodySize} pt; the template reads ${direction === 'rtl' ? 'right to left' : 'left to right'}`);
   if (inherits > 0) notes.push(`${inherits} texts are placeholders that take their place or their size from the slide layout: they were read where they stand and at the size they are set`);
-  if (frame.often === Infinity) notes.push('the template has fewer than six slides: too few to tell what repeats, so nothing but page numbers and footers is taken as its frame');
+  if (frame.short) notes.push(`the template has ${info.slides.length} slides: too few to take whatever repeats for its frame, so only what stands in the same place in its margins on ${frame.often} of them or more is (a logo, a footer), and no title`);
+  else if (frame.often === Infinity) notes.push('the template has fewer than three slides: too few to tell what repeats, so nothing but page numbers and footers is taken as its frame');
   // Whether the template can carry the slides the software lays out is the engine's to say: it
   // needs a frame to stand on and a text style it can copy.
   if (!result.reason) {

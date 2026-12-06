@@ -175,6 +175,7 @@ in [chat-tools.md](chat-tools.md). These come from `plan_presentation` built wit
 | `maxChars must be a whole number of 1 or more` | A budget of zero, a fraction or a negative number. |
 | `the size of bodyText is between 4 and 200 points` (also `the colour of text is six hex digits such as "0E7C7B", not "red"`, `lineColor is ...`, `colors is a list of colours, ...`, `paragraphGap is a number of points, 0 or more`) | A size or colour of a chart's or a table's text, a line colour, a list of chart colours, or a text slot's `paragraphGap` that PowerPoint could not open the file with. Before 0.6.0 these were taken, and every deck with such a slot rendered to a file PowerPoint did not open. (A text slot's `fontSize` outside 4 to 200, `a font size is between 4 and 200 points`, was refused before as well.) |
 | `"card1Text" is part of the row of cards, so it cannot be renamed, moved or tied to a deck field; remove the row first` | Row slots must stay alike. Use `removeRepeat` first if you really need to. |
+| `no text slot of the template has a budget to count again: ...` | `recountBudgets` found nothing to do: the template's shapes state their own place and size, or it was counted already. Not an error. |
 | `shape #4 is a picture; it can be photo, icon, graphic, chart, decoration` | The role does not suit the shape. |
 | `"x" has no row of like items. Name the slots of each item alike with a number ...` | `setRepeat` found no numbered slots to make a row from. |
 | `another pattern is already called "x"` | Choose another id. |

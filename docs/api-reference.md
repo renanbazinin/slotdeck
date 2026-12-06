@@ -1234,8 +1234,15 @@ function studioView(template: Template): StudioView;
 ### `inspectTemplate`
 
 ```ts
-function inspectTemplate(pkg: PptxPackage): TemplateInfo;
+function inspectTemplate(pkg: PptxPackage, options?: InspectOptions): TemplateInfo;
+
+interface InspectOptions {
+  inherited?: boolean; // false: every shape by what its own slide states alone, as before 0.11.0
+}
 ```
+
+A placeholder with text is read where its slide layout puts it and at the size it is set, where its own slide
+states neither (from 0.11.0): see `ShapeInfo.inherits`.
 
 ### `ROLES`
 
@@ -1282,7 +1289,8 @@ type ManifestChange =
   | { op: 'removeSlot'; pattern: string; slot: string }
   | ({ op: 'setSlot'; pattern: string; slot: string } & SlotPatch)
   | { op: 'setRepeat'; pattern: string; min?: number; max?: number; item?: string; span?: { left: number; right: number } | null; widen?: number | null; emphasis?: number | null; spread?: number | null }
-  | { op: 'removeRepeat'; pattern: string };
+  | { op: 'removeRepeat'; pattern: string }
+  | { op: 'recountBudgets'; pattern?: string; slot?: string };
 
 interface SlotPatch {
   name?: string;
@@ -1349,6 +1357,7 @@ interface ShapeInfo {
   fontSizes?: number[];
   image?: { part: string; width?: number; height?: number; cropped: boolean; geometry: string };
   table?: { columns: number; rows: number };
+  inherits?: { box?: true; fontSize?: true }; // what a placeholder takes from its layout: its place, its text size (from 0.11.0)
 }
 interface SlideInfo { number: number; part: string; layout: string; shapes: ShapeInfo[] }
 interface TemplateInfo { slideWidth: number; slideHeight: number; defaultFontSize: number; slides: SlideInfo[] }

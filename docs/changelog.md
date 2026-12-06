@@ -3,6 +3,83 @@
 What changed in each version, newest first, with what to do when upgrading. The version you have installed is
 in `node_modules/slotdeck/package.json`.
 
+## 0.11.0
+
+A placeholder is read where it stands, and a short deck has a frame. Both are for decks made by hand, whose
+titles and bodies are placeholders and whose logo is drawn on each slide. A template that was prepared before
+keeps its manifest as it is; a deck that rendered before renders as it did, and is checked as it was.
+
+### Changed
+
+- **`inspectTemplate` reads a placeholder with text where its layout puts it, and at the size it is set.** A
+  placeholder takes its place and the size of its text from its slide layout, or its master, wherever its own
+  slide states none: most titles and bodies of a deck made by hand. It was read as nothing at the corner of the
+  slide (a box with no size) with no font size, counted as 14 pt. It now has the `box` and the `fontSizes` it
+  is shown with, and `inherits: { box?: true, fontSize?: true }` says which of them came from the layout. What
+  follows, for such a shape:
+  - `studioView` gives its real `box` and `fontSize`: a studio draws it where it is.
+  - A slot made from it (`addSlot`, `draftManifest`, `prepareManifest`) has the budget of its box and its real
+    `size`, where its budget was the length of its sample text and its `size` was 14: a title of 38 characters
+    is no longer told it holds 12.
+  - `setSlot` with a `box` or a `fontSize` counts the new budget from the place and the size it has.
+  - A draft is told where it stands and how large its text is.
+
+  `inspectTemplate(pkg, { inherited: false })` reads a file as before. A shape that states its own place and
+  size is read as it always was, and so is a placeholder that is empty: it shows nothing on the slide.
+- **A deck of three to five slides has a frame.** In a deck under six slides nothing but page numbers and
+  footers was taken for the frame, and what a person drew on each slide was content. On a deck of placeholders
+  with a logo in the corner of each slide, the logo was the one shape with a place of its own, and the slides
+  the software lays out were set in the strip it stands in, a tenth of the slide wide; a line of small text at
+  the foot of each slide was taken for the deck's running text. Such a deck is now held to a stricter rule than
+  a longer one: a shape
+  or a picture is part of the frame where it sits in the same place **in the margins** (the band of the header
+  or the footer, or a side margin) on every slide but two, and on two at least. A text is one of the deck's own
+  (a deck field) where it repeats there in the same way and is not the largest text of any slide that shows it:
+  a line at the foot, a label over the title, never a title, though every title show the same sample. What
+  repeats in the middle of such a deck is content, as before, and a deck of one or two slides has no frame. In
+  `styleManifest`, in a draft (`draftManifest`, `prepareManifest`), in `studioView` (`frame`) and on the slides
+  the software lays out, whose room is then where the deck's own content stands and ends over a line at its
+  foot. A deck of six slides or more is read as before.
+
+### Added
+
+- **`recountBudgets`, an operation of `changeManifest`.** A manifest stored before 0.11.0 keeps the budgets it
+  has: nothing counts one again unasked. `{ op: 'recountBudgets' }` does, for the text slots whose shape takes
+  its place or the size of its text from its slide layout: each gets the `maxChars` and the `size` a slot made
+  from its shape today gets, in the area and at the font size the slot states where it states them. The answer
+  says which slots, from what to what. `pattern` counts one layout and `slot` one slot of it. Left as they are:
+  a slot whose shape states its own place and size, a deck field, a slot that keeps or drops its shape, a slot
+  of a row, and the budget of a big number (its `size` is still set). A manifest with nothing to count is told
+  so in the rejection. See [template-studio.md](template-studio.md).
+- **`ShapeInfo.inherits` and `InspectOptions`.**
+
+### Upgrading from 0.10.2
+
+- **Nothing has to change.** No stored manifest and no stored deck is touched by the upgrade.
+- **A manifest of a template whose text is in placeholders, stored before 0.11.0:** offer its keeper
+  `recountBudgets`, once. Its slots then hold what their boxes hold. The slides the software lays out read the
+  `size` of a template's title: with 14 where the title is 44 pt they were set at about half the template's
+  sizes, and they are set at its own sizes once the title is counted again. A deck rendered again
+  after that shows it; before that, nothing changes.
+- **A studio that drew such shapes at the corner, or hid them,** can take that out: see
+  [prompts/upgrade-0.11.0.md](prompts/upgrade-0.11.0.md), a prompt for the app's coding agent.
+- **A template of three to five slides that is prepared again** keeps the logo and the line at the foot that
+  repeat in its margins as its frame, where they were slots to fill. Its stored manifest is not changed.
+- **Code that calls `inspectTemplate` and counted on a box without a size** to find such placeholders reads
+  `shape.inherits?.box` now, or passes `{ inherited: false }`.
+
+### Known
+
+- A layout variant (`derivePattern`: the mirror image, the text-only version) still moves no shape that takes
+  its place from its slide layout, and is worked out as before. The render can place such a shape from 0.10.2.
+- The check of a deck (`validateDeck`) reads a template as before: on a slot of such a placeholder it still
+  does not say that a single word is wider than its line.
+- A text box that states no size of its own is still counted at 14 pt in a draft. Only placeholders are read
+  from their layout.
+- On a deck of placeholders, a picture that is no part of the frame (one in the middle of every content slide,
+  or a logo on too few slides to go by) still narrows the room of the slides the software lays out to where it
+  stands, where most slides of the deck show it. As before.
+
 ## 0.10.2
 
 Two things that failed when a deck was rendered, with errors that did not say where. No part of a manifest or
