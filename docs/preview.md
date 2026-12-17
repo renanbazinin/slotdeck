@@ -84,6 +84,11 @@ right to left, one with any right-to-left letter. It learns which way the deck r
 without it, it goes by the first letter. Without this, a Hebrew sentence gets its full stop on the wrong side
 and a line that mixes Hebrew with an address or a number comes out in the wrong order.
 
+A paragraph marked so has its margin and its hanging indent on the right, as PowerPoint measures them for a
+paragraph that runs right to left: without that, a bullet stands outside its box. A table that reads right to
+left (`rtl="1"` in the file, which slotdeck writes for a deck that reads right to left) is drawn with its first
+column on the right; Pagus would draw it left to right.
+
 ## Thumbnails of a template's patterns
 
 ```ts
@@ -166,7 +171,7 @@ drawn by Chromium on a machine that has the template's fonts.
 
 | Renderer | Needs a browser | English | Hebrew (right to left) | Tables | Native charts |
 | --- | --- | --- | --- | --- | --- |
-| Pagus 0.1.1 (`@pagus-kit/renderer`), through the adapter | yes | Close: same typefaces and weights, same line breaks in running text | Readable, in the right order; punctuation and mixed lines right with the adapter's marking | Styling close; a right-to-left table is drawn left to right | Close: bars, values, legend, gridlines; the axis steps differ |
+| Pagus 0.1.1 (`@pagus-kit/renderer`), through the adapter | yes | Close: same typefaces and weights, same line breaks in running text | Readable, in the right order; punctuation and mixed lines right with the adapter's marking | Styling close; a right-to-left table was drawn left to right (mirrored from 0.14.2) | Close: bars, values, legend, gridlines; the axis steps differ |
 | pptx-svg 0.6.8 | yes | Positions right; a title fell back to another typeface; line breaks depend on a width function you supply | Readable; full stops on the wrong side and mixed lines in the wrong order | Grid lines drawn that the template does not have; not mirrored | Drawn with another layout (legend at the top right, a frame) |
 | pptx-glimpse 5.3.1 | no (draws text as outlines, makes PNG) | Shapes and pictures right; bold and italic are lost, so lines break elsewhere | **Unreadable: the letters of every word come out in reverse order** | Styling lost; not mirrored | Bars, axis and legend; no values on the bars, no gridlines |
 
@@ -175,18 +180,58 @@ closest: 1.2% for the English deck and 1.3% for the Hebrew one, against 1.6% and
 2.0% and 1.7% for pptx-svg. The figure says little about text: the Hebrew slides of pptx-glimpse score well
 and cannot be read.
 
-What is wrong in a Pagus preview, as seen on these decks:
+The figures above were measured before 0.14.2. From that version the adapter puts right, in its own copy of the
+file and in the SVG Pagus writes, what Pagus 0.1.1 draws otherwise than PowerPoint where it can be undone from
+outside:
 
-- **Text anchored to the bottom of its box is drawn from the top.** A cover title that sits low on the slide
-  in PowerPoint sits higher in the preview. Text anchored to the middle is placed right.
+- **Line spacing.** Pagus took a spacing in percent as a multiple of the font size (88% was 0.88 of it);
+  PowerPoint takes it of a single line, 1.2 times the size. On a template that sets its own spacing every text
+  stood 15 to 20% too tight, the slides looked emptier than they are, and a list that runs past its box in
+  PowerPoint fitted in the preview. Text under 12 points stood at least as far apart as 12-point text: Pagus
+  sets the size on the text and not on its paragraph, whose own line was at the browser's default size.
+- **A box marked to fit its text** (`spAutoFit`) was drawn from its top. PowerPoint draws it at the size the
+  file stores until the text is edited, with the text at its anchor: a cover title anchored to the bottom sat
+  30 to 40 pixels too high. (This was listed here as "text anchored to the bottom is drawn from the top"; it
+  happened only in such boxes.)
+- **Hidden background graphics.** A layout or a slide that hides the shapes it inherits (`showMasterSp="0"`,
+  "Hide background graphics" in PowerPoint) had them drawn all the same: a cover showed the logo and the rule
+  of every other slide.
+- **Bullets** without a size of their own were drawn at the browser's default size, and the text after a
+  bullet started a bullet's width and a space after it, not at the paragraph's margin, in a paragraph aligned
+  either way.
+- **Right to left:** the margin and the indent of a paragraph, and the order of a table's columns (above),
+  with each cell's left and right margins and lines. Pagus picks a table style's first column and banded
+  columns by a cell's place from the left, so the adapter gives a mirrored table a mirrored copy of its style
+  when the file defines it.
+- **Table cells.** A table whose text needs more room than its stored height lost its last rows, cut off at
+  the table's frame, and a long word was cut at the cell's edge; the table now grows as in PowerPoint and long
+  words break. The cell's anchor and margins were not read: text sat at the top of a cell the template centres.
+
+Measured on the demo template's own slides against PowerPoint's export (480 pixels wide), the mean difference
+went from 1.85% to 1.62%, against 1.68% for LibreOffice 24 with the same fonts. On a Hebrew template that
+sets its own line spacing and hides background graphics, it went from 4.1% to 2.7% against LibreOffice.
+
+What is still drawn otherwise, as seen on these decks and on a Hebrew template:
+
 - **A line that just fits in PowerPoint may wrap in the browser**, and the reverse. The browser measures text
   a little differently. In running text the breaks were the same on the slides checked; a title that fills
   its line to the last point wrapped.
-- **A right-to-left table is not mirrored:** its first column is on the left.
-- **Rounded corners of a picture are not drawn**, and a bullet sits closer to its text.
-- **A native chart's axis** has other steps, and the bars stand a little differently.
+- **Text in columns** (`numCol` on a text box) is drawn as one wide column.
+- **A native chart** ignores the chart's font, draws thinner bars, puts the value labels on the bars and can end
+  its axis below the highest bar.
+- **A table style's colours** are approximated: banded rows and the lines between cells can differ.
+- **Lines in a table cell** are spaced as the typeface's own metrics say (the browser's normal spacing), not
+  1.2 times the size as in a text box. With Calibri the two are about the same; with a typeface whose metrics
+  are tall (Heebo) a row of four lines came out a fifth taller. LibreOffice spaces them the same way; what
+  PowerPoint does with such a typeface was not checked.
+- **Rounded corners of a picture are not drawn**, two spaces in a row show as one, and a background gradient
+  can be stretched differently.
 - **Fonts.** The viewer's browser needs the template's fonts. Without them it falls back, and every line can
   break elsewhere.
+
+A preview shows what a deck looks like, not whether its text fits: with the line spacing wrong, the preview
+hid an overflow that slotdeck's own measurement reported. Load the template with its fonts and read the
+warnings ([text-fit.md](text-fit.md)).
 
 Other findings worth knowing:
 
