@@ -16,8 +16,12 @@ a text fits its box, measure it: see [text-fit.md](text-fit.md).
 ## Setup with Pagus
 
 ```
-npm install @pagus-kit/core @pagus-kit/renderer
+npm install @pagus-kit/core@0.1.1 @pagus-kit/renderer@0.1.1
 ```
+
+The adapter is made for Pagus 0.1.1, the version slotdeck is tested with: it puts right what that version draws
+otherwise than PowerPoint (see "How close the pictures are"). With a later version, look at the pictures again:
+a correction that version makes itself would be made twice.
 
 ```ts
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -156,6 +160,7 @@ The contract:
 | `request.pptx` | The presentation's bytes. |
 | `request.slides` | 1-based numbers of the slides wanted; every slide when left out. |
 | `request.signal` | Stop when it is aborted. |
+| `request.direction` | `'ltr'` or `'rtl'`: which way the deck reads. slotdeck's own calls fill it. A renderer that sets a paragraph's direction itself uses it: in a deck that reads right to left, a paragraph with any right-to-left letter reads right to left. A renderer that reads the direction from the file can leave it. |
 | result | One `SlidePreview` for each slide asked for, in slide order: `{ slide, mimeType, data, width?, height? }`. `mimeType` is `image/svg+xml` or a bitmap type such as `image/png`; `data` is the SVG as UTF-8 text or the bitmap's bytes. |
 
 A service that runs PowerPoint itself, or LibreOffice, is the way to pictures that match what people will see
@@ -165,9 +170,9 @@ in PowerPoint, and to PNG. A PNG preview also fits `draftManifest`'s `slideImage
 ## How close the pictures are
 
 Three renderers were tried on this project's demo template and its two example decks (`examples/decks`, in
-English and in Hebrew: 22 slides with text, cards, a table, picture charts and a native chart), and compared
-with PowerPoint 16's own export of the same files. For the two that produce SVG with real text, the SVG was
-drawn by Chromium on a machine that has the template's fonts.
+English and in Hebrew, as they were then: 22 slides with text, cards, a table, picture charts and a native
+chart), and compared with PowerPoint 16's own export of the same files. For the two that produce SVG with real
+text, the SVG was drawn by Chromium on a machine that has the template's fonts.
 
 | Renderer | Needs a browser | English | Hebrew (right to left) | Tables | Native charts |
 | --- | --- | --- | --- | --- | --- |
@@ -195,7 +200,8 @@ outside:
   happened only in such boxes.)
 - **Hidden background graphics.** A layout or a slide that hides the shapes it inherits (`showMasterSp="0"`,
   "Hide background graphics" in PowerPoint) had them drawn all the same: a cover showed the logo and the rule
-  of every other slide.
+  of every other slide. The adapter tells inherited shapes by their ids: in a file with a shape id of a
+  billion or more (none was seen) they are still drawn.
 - **Bullets** without a size of their own were drawn at the browser's default size, and the text after a
   bullet started a bullet's width and a space after it, not at the paragraph's margin, in a paragraph aligned
   either way.
@@ -220,8 +226,9 @@ What is still drawn otherwise, as seen on these decks and on a Hebrew template:
 - **A native chart** ignores the chart's font, draws thinner bars, puts the value labels on the bars and can end
   its axis below the highest bar.
 - **A table style's colours** are approximated: banded rows and the lines between cells can differ.
-- **Lines in a table cell** are spaced as the typeface's own metrics say (the browser's normal spacing), not
-  1.2 times the size as in a text box. With Calibri the two are about the same; with a typeface whose metrics
+- **Lines in a table cell** whose paragraph sets no spacing of its own are spaced as the typeface's own metrics
+  say (the browser's normal spacing), not 1.2 times the size as in a text box; a paragraph that sets one is
+  spaced as in a text box. With Calibri the two are about the same; with a typeface whose metrics
   are tall (Heebo) a row of four lines came out a fifth taller. LibreOffice spaces them the same way; what
   PowerPoint does with such a typeface was not checked.
 - **Rounded corners of a picture are not drawn**, two spaces in a row show as one, and a background gradient
