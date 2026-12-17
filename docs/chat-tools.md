@@ -703,7 +703,9 @@ chat model's output and is not fetched by slotdeck.
 Set the `preview` option to a `PreviewProvider` and every presentation the tools create or change is drawn.
 The pictures go to the store under `preview/<presentation id>/`, their keys are in the tool's output, and the
 `ToolResult` carries the pictures themselves in `previews` for your app to show. How to get a provider, and how
-close its pictures are to PowerPoint, is in [preview.md](preview.md).
+close its pictures are to PowerPoint, is in [preview.md](preview.md). So is a suggested way for an app to
+show them in a chat, which the app builds itself: drawn once, offered again with a button, in a row that
+drifts until the person takes it over.
 
 ## A complete loop
 

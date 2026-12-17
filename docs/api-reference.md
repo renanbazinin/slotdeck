@@ -1526,7 +1526,11 @@ interface PagusOptions { scale?: number; fontSubstitutes?: Record<string, string
 A provider that draws slides with the Pagus library, which you install and pass in:
 `pagusPreviews(pagusCore, pagusRenderer)` after `import * as pagusCore from '@pagus-kit/core'` and
 `import * as pagusRenderer from '@pagus-kit/renderer'`. One SVG for each slide, with the text as real text for a
-browser to set. Paragraphs that start with a right-to-left letter are marked as running right to left.
+browser to set. A paragraph that starts with a right-to-left letter is marked as running right to left, and so is
+one with any right-to-left letter when the deck reads right to left (`PreviewRequest.direction`). From 0.14.2 the
+adapter also puts right some of what Pagus 0.1.1 draws otherwise than PowerPoint: line spacing, boxes marked to
+fit their text, hidden background graphics, bullets, right-to-left paragraphs and tables, and table cells. The
+pictures are close to PowerPoint, not the same: see "How close the pictures are" in [preview.md](preview.md).
 
 ### `previewDeck`
 

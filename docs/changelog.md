@@ -3,6 +3,51 @@
 What changed in each version, newest first, with what to do when upgrading. The version you have installed is
 in `node_modules/slotdeck/package.json`.
 
+## 0.14.2
+
+Slide previews drawn with Pagus (`pagusPreviews`) come closer to PowerPoint. Nothing else changes: a deck renders
+the same file as in 0.14.1.
+
+### Added
+
+- **docs/preview.md says how to show a deck's slides in a chat** ("Showing the slides in a chat"): drawn
+  once and not on every visit, shown at once only under the answer that made the deck and offered again with a
+  button, apart from the deck's card, in a row that drifts until the person takes it over. No code comes with
+  it: the cache, the button and the row are the app's own.
+
+### Fixed
+
+- **Line spacing.** Pagus 0.1.1 takes a spacing in percent as a multiple of the font size, 88% as 0.88 of it.
+  PowerPoint takes it of a single line, 1.2 times the size, as slotdeck measures it. On a template that sets
+  its own spacing every text stood 15 to 20% too tight, and a list that runs past its box in PowerPoint fitted
+  in the preview. And text under 12 points stood at least as far apart as 12-point text, whatever its spacing:
+  the paragraph's own line was at the browser's default size. The adapter now sets the spacing PowerPoint does.
+- **A box marked to fit its text (`spAutoFit`) keeps its anchor.** Pagus drew it from its top; PowerPoint draws
+  it at its stored size, with the text at its anchor. The demo template's cover title stood 35 pixels too
+  high. docs/preview.md listed this as "text anchored to the bottom is drawn from the top": it happened only in
+  such boxes.
+- **Hidden background graphics stay hidden.** A layout or a slide that hides the shapes it inherits
+  (`showMasterSp="0"`) had them drawn all the same: a cover showed the master's logo and rule.
+- **Bullets** take the size of their text, as in PowerPoint, where Pagus left them at the browser's default,
+  and the text after a bullet starts at the paragraph's margin, whichever way the paragraph is aligned.
+- **Right to left.** A paragraph marked right to left has its margin and indent on the right; a bullet stood
+  outside its box. A table that reads right to left (`rtl="1"`) is drawn with its first column on the right,
+  its cells' left and right margins and lines mirrored, and a table style the file defines keeps its first
+  column and its banded columns where they belong.
+- **Table cells.** A table whose text needs more room than its stored height lost its last rows, cut off at
+  the table's frame, and a long word was cut at the cell's edge: the table now grows as in PowerPoint and long
+  words break. The cell's anchor and margins are read: text a template centres in its cells was at the top.
+
+Measured on the demo template's slides against PowerPoint's export, the mean difference of a preview went from
+1.85% to 1.62% (LibreOffice: 1.68%). docs/preview.md says what is still drawn otherwise.
+
+### Upgrading from 0.14.1
+
+- **Nothing has to change.** The pictures of `pagusPreviews` change, and with them anything an app keeps of
+  them, such as pattern thumbnails made with it: make them again to have the new ones. The shape ids in the
+  SVG (`data-pagus-id`) are the file's, as before. A file with a shape id of a billion or more (none was seen)
+  has its hidden background graphics drawn, as in 0.14.1: the adapter tells inherited shapes by their ids.
+
 ## 0.14.1
 
 The legend of a chart that reads right to left (`chartDirection: "rtl"`) stands clear of the value labels beside
