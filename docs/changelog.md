@@ -8,6 +8,13 @@ in `node_modules/slotdeck/package.json`.
 Slide previews drawn with Pagus (`pagusPreviews`) come closer to PowerPoint. Nothing else changes: a deck renders
 the same file as in 0.14.1.
 
+### Added
+
+- **docs/preview.md says how to show a deck's slides in a chat** ("Showing the slides in a chat"): drawn
+  once and not on every visit, shown at once only under the answer that made the deck and offered again with a
+  button, apart from the deck's card, in a row that drifts until the person takes it over. No code comes with
+  it: the cache, the button and the row are the app's own.
+
 ### Fixed
 
 - **Line spacing.** Pagus 0.1.1 takes a spacing in percent as a multiple of the font size, 88% as 0.88 of it.

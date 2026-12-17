@@ -42,7 +42,7 @@ slotdeck makes new PowerPoint files from an existing PowerPoint template.
 | [colors.md](colors.md) | Give a deck, or single slides, other colours than the template's |
 | [languages.md](languages.md) | Make right-to-left decks from a left-to-right template, or the reverse |
 | [text-fit.md](text-fit.md) | Measure text with the template's fonts: overflow in lines, shrinking to fit, budgets from measurement |
-| [preview.md](preview.md) | Get a picture of each slide without PowerPoint, and know how close it is |
+| [preview.md](preview.md) | Get a picture of each slide without PowerPoint, know how close it is, and see a way to show the pictures in a chat |
 | [design-checks.md](design-checks.md) | Find empty boxes, uneven cards and orphan words by measurement, and have drafts reviewed while a deck is written |
 | [style-only.md](style-only.md) | Make decks in the style of a file nobody prepared: its cover, its closing slide, and slides the software lays out in its typefaces and colours |
 | [template-studio.md](template-studio.md) | Draft a manifest with a model, check it, change it by hand or by instruction |

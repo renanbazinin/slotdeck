@@ -136,6 +136,86 @@ const tools = presentationTools({ template, llm, store, preview });
 - If the provider fails, the presentation is still created and stored. `output.preview_error` then holds the
   message, and there is no `previews`.
 
+## Showing the slides in a chat
+
+The pictures are your provider's, called by slotdeck as above, and the chat tools can keep them. How an app
+shows them is up to the app. This section describes how one chat app built on slotdeck shows them, and the
+behaviour it was made to have. Everything in it apart from the drawing (when to draw, the cache, the card,
+the button and the drifting row) is the app's own code: none of it comes with the package.
+
+### What we suggest
+
+- **Draw a deck once, not each time the conversation is opened or the page renders.** A presentation's file
+  never changes once it is made (a change makes a new presentation with a new id), so its pictures change only
+  when the renderer does, as `pagusPreviews`' did in 0.14.2. Its id is the key to keep them under. Two ways
+  work:
+  - Give the chat tools a provider, and they draw each presentation as they make it and keep the pictures in
+    the store, where your server reads them. They do not draw it again: after an upgrade of the renderer, draw
+    the pictures again yourself if you want the new ones.
+  - Or draw the stored pptx when its pictures are first asked for, with `preview.renderSlides({ pptx, direction })`,
+    and keep the set in memory. The direction is the deck's, or its template's when the deck sets none
+    (`deck.direction ?? template.manifest.direction`, as the chat tools take it). One call draws every slide,
+    and the page then asks for them one picture at a time. How long that takes depends on the deck: fifteen slides of the
+    demo template take about 0.2 seconds, some decks took half a second for ten, and the first call in a
+    process takes about half a second.
+
+  The app does the second. It keeps the six sets of pictures asked for last, of decks and also of a template's
+  slides and layouts, so a deck pushed out of them, or any deck after the server restarts, is drawn again
+  when it is next asked for. A failed attempt is not kept, so the next request tries again.
+- **Show the slides at once only under the answer that made the deck, while the person is looking at it.** In
+  a conversation opened again, the deck's card offers a button, "Generate preview", and no picture is asked for
+  until it is pressed. A long conversation with many decks then loads no pictures nobody looks at. A deck
+  that was finished while the person was in another conversation counts as opened again.
+- **Keep the slides apart from the deck's card.** The card holds the title, the size and the buttons
+  (Download, and Generate preview while the slides are not shown). The slides stand under it, on their own,
+  so an app can turn them on and off, or move them, without touching the card.
+- **Serve each picture on its own**, for an `<img>` (see "What a Pagus preview is"), and under a strict
+  policy, since its text comes from the model and the person's documents:
+  `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:`
+  with `X-Content-Type-Options: nosniff`. A picture opened in a tab of its own then runs nothing. Fonts
+  installed on the viewer's machine are used as before. Fonts a picture brings itself must be data in
+  `fontCss`: an `@import` or a `url()` by address is blocked, as in an `<img>`.
+- **Let the motion give way to the person.** The slides may move by themselves, but only until the person
+  moves them or clicks in them; a finger resting on them only holds them. They hold still while the person
+  points at them, do not move at all for a person whose system asks for less motion, and use nothing while
+  nobody can see them. The row below does all of this.
+
+### The drifting row
+
+Under the deck's card is a single row of small pictures, slide 1 first: 132 pixels wide each (112 on a
+phone), 8 pixels apart, each with a faint hairline border that lights up under the pointer. There is nothing
+around the row: no frame, no captions, no scrollbar. Each picture is a link to the slide at full size, in a
+tab of its own. The row is a list named "Slides of" and the deck's title, and each link is named "Open slide"
+with the slide's number and its title, or its layout's name when it has none.
+
+| When | The row |
+| --- | --- |
+| It appears | Its pictures fade and slide in from the left, one after the other: 420 ms each, 70 ms apart. The thirteenth and all after it come in together. |
+| Then | 1.6 seconds after it appears (the slide-in takes part of that), scrolls slowly towards its last slide, 24 pixels a second. It rests 1.6 seconds at the end, goes back to the first slide in 0.9 seconds, slowing as it arrives, rests 1.6 seconds, and begins again. |
+| The pointer is over it, or a finger is on it | Holds still, and goes on from where it was when that ends. Time held does not count toward a rest. |
+| A slide in it has the focus | Holds still, as above. A key pressed there, Tab to move on included, stops it for good, and so does the browser scrolling the row to show the slide. It goes on only when the focus leaves without a key, as by a click elsewhere. |
+| The person drags it with the mouse or a pen, swipes it, scrolls it sideways, clicks in it with the mouse or a pen, or presses a key in it | Stops for good, and stays where they put it. A tap with a finger opens a slide and only holds the row. |
+| The page is scrolled with a wheel that goes up and down while the pointer is over it | Is not stopped: that is not the person moving the row. It holds while the pointer is over it, and drifts on when the pointer leaves. |
+| It is off screen, its pictures fit without scrolling, or the page is not drawn (a tab in the background) | Sleeps, with no animation frames, and goes on from where it was when it can be seen and has room to move. |
+| The person's system asks for less motion | Does not move, and the pictures do not slide in. If the setting changes while the row drifts, it stops. |
+
+The row tells the person's scrolling from its own by where it last put itself: a scroll more than 2 pixels
+from there is the person's. When the row gets wider and the browser moves it back within its new end, that is
+not the person, and it drifts on.
+
+With no scrollbar, the row is moved:
+
+- **with the mouse or a pen, by dragging it.** A press that moves 5 pixels or more sideways is a drag: it does
+  not open the slide it ends on. A plain click, or a press that moves less or only up and down, opens the
+  slide.
+- **with a finger, by swiping it,** and with a sideways wheel or a trackpad, as any row.
+
+A side with more pictures beyond it fades out over 36 pixels, so the row shows there is more to see.
+
+When the person presses Generate preview, the row is brought into view, kept clear of the box the person
+types in, and the focus moves from the button, which goes away, to Download. The row runs from left to right
+in a page that reads right to left too: it is the deck's slides in their order, not a line of text.
+
 ## Writing your own provider
 
 ```ts
